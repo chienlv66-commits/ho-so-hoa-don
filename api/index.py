@@ -21,7 +21,8 @@ PUBLIC_DIR = os.path.join(BASE_DIR, "public")
 TEMPLATE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Mau_Ho_So_Chuan.xlsx")
 
 DEFAULT_DELIVERY_PLACE = "CÔNG TY TNHH IN VẠN HẢI"
-GEMINI_MODEL = "gemini-2.5-flash"
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+GEMINI_FALLBACK_MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash"]
 
 EXTRACTION_PROMPT = """Bạn là trợ lý kế toán. Hãy đọc hình ảnh hoặc file PDF hóa đơn GTGT (VAT Invoice) Việt Nam này và trích xuất chính xác thông tin của BÊN MUA HÀNG và BẢNG HÀNG HÓA.
 Lưu ý:
@@ -241,7 +242,6 @@ def build_excel_bytes(data):
 
 
 def call_gemini(file_base64, mime_type, api_key):
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={api_key}"
     body = {
         "contents": [
             {
@@ -253,18 +253,28 @@ def call_gemini(file_base64, mime_type, api_key):
         ],
         "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1},
     }
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(body).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=45) as resp:
-            res_json = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        err_body = e.read().decode("utf-8", errors="ignore")
-        raise RuntimeError(f"Gemini API lỗi ({e.code}): {err_body[:300]}")
+    res_json = None
+    last_err = None
+    for model_name in GEMINI_FALLBACK_MODELS:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=45) as resp:
+                res_json = json.loads(resp.read().decode("utf-8"))
+                break
+        except urllib.error.HTTPError as e:
+            err_body = e.read().decode("utf-8", errors="ignore")
+            last_err = f"Gemini API lỗi ({e.code}): {err_body[:300]}"
+            if e.code == 404:
+                continue
+            raise RuntimeError(last_err)
+    if res_json is None:
+        raise RuntimeError(last_err or "Không gọi được Gemini API.")
 
     candidates = res_json.get("candidates", [])
     if not candidates:

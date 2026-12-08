@@ -1,15 +1,52 @@
+import base64
 import io
 import json
 import os
 import re
+import urllib.error
+import urllib.request
+import zipfile
 from copy import copy
 from datetime import datetime, timedelta
-from http.server import BaseHTTPRequestHandler
 from urllib.parse import quote
-import openpyxl
 
+import openpyxl
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, JSONResponse, Response
+
+app = FastAPI()
+
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PUBLIC_DIR = os.path.join(BASE_DIR, "public")
 TEMPLATE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Mau_Ho_So_Chuan.xlsx")
+
 DEFAULT_DELIVERY_PLACE = "CÔNG TY TNHH IN VẠN HẢI"
+GEMINI_MODEL = "gemini-2.5-flash"
+
+EXTRACTION_PROMPT = """Bạn là trợ lý kế toán. Hãy đọc hình ảnh hoặc file PDF hóa đơn GTGT (VAT Invoice) Việt Nam này và trích xuất chính xác thông tin của BÊN MUA HÀNG và BẢNG HÀNG HÓA.
+Lưu ý:
+- Không nhầm lẫn thông tin Bên bán hàng (CÔNG TY TNHH IN VẠN HẢI, MST 0108977619) với Bên mua hàng.
+- Trả về đúng định dạng JSON với các trường sau:
+{
+  "so_hoa_don": "Số hóa đơn (ví dụ: 147)",
+  "ngay_hoa_don": "DD/MM/YYYY (ví dụ: 27/03/2026)",
+  "ten_cong_ty": "Tên đơn vị mua hàng viết đúng theo hóa đơn",
+  "mst": "Mã số thuế bên mua hàng",
+  "dia_chi": "Địa chỉ bên mua hàng",
+  "thue_vat": 8,
+  "hang_hoa": [
+    {
+      "ten": "Tên hàng hóa, dịch vụ",
+      "dvt": "Đơn vị tính",
+      "so_luong": 15000,
+      "don_gia": 500
+    }
+  ]
+}
+Quy tắc số liệu:
+- so_luong, don_gia, thue_vat phải là SỐ thuần (không dấu chấm phân cách hàng nghìn, không ký hiệu %). Ví dụ 15.000 -> 15000, 8% -> 8.
+- Nếu trường nào không có trên hóa đơn, trả về chuỗi rỗng "" (hoặc 0 cho số).
+"""
 
 
 def clean_str(s):
@@ -203,24 +240,183 @@ def build_excel_bytes(data):
     return buf.getvalue(), filename
 
 
-class handler(BaseHTTPRequestHandler):
-    def do_POST(self):
-        try:
-            length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(length).decode("utf-8")
-            payload = json.loads(raw)
-            content, filename = build_excel_bytes(payload)
+def call_gemini(file_base64, mime_type, api_key):
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={api_key}"
+    body = {
+        "contents": [
+            {
+                "parts": [
+                    {"text": EXTRACTION_PROMPT},
+                    {"inline_data": {"mime_type": mime_type, "data": file_base64}},
+                ]
+            }
+        ],
+        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1},
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=45) as resp:
+            res_json = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="ignore")
+        raise RuntimeError(f"Gemini API lỗi ({e.code}): {err_body[:300]}")
 
-            self.send_response(200)
-            self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-            self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quote(filename)}")
-            self.send_header("Content-Length", str(len(content)))
-            self.end_headers()
-            self.wfile.write(content)
-        except Exception as e:
-            body = json.dumps({"error": str(e)}, ensure_ascii=False).encode("utf-8")
-            self.send_response(400)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+    candidates = res_json.get("candidates", [])
+    if not candidates:
+        raise RuntimeError("Gemini không trả về kết quả.")
+    parts = candidates[0].get("content", {}).get("parts", [])
+    text = "".join(p.get("text", "") for p in parts).strip()
+    return json.loads(text)
+
+
+def format_date(val):
+    if isinstance(val, datetime):
+        return val.strftime("%d/%m/%Y")
+    s = clean_str(val)
+    m = re.match(r"^(\d{4})-(\d{1,2})-(\d{1,2})", s)
+    if m:
+        return f"{int(m.group(3)):02d}/{int(m.group(2)):02d}/{m.group(1)}"
+    return s
+
+
+def to_num(val, default=0.0):
+    if val is None or val == "":
+        return default
+    if isinstance(val, (int, float)):
+        return float(val)
+    s = str(val).strip().replace(" ", "").replace(",", "")
+    try:
+        return float(s)
+    except ValueError:
+        return default
+
+
+def parse_xlsx_orders(file_base64):
+    raw = base64.b64decode(file_base64)
+    wb = openpyxl.load_workbook(io.BytesIO(raw), data_only=True)
+    ws = wb.active
+    grouped = {}
+    order_keys = []
+    for r in range(2, ws.max_row + 1):
+        so_hd = clean_str(ws.cell(r, 1).value)
+        ngay_hd = format_date(ws.cell(r, 2).value)
+        company_ref = clean_str(ws.cell(r, 3).value)
+        ten_hang = clean_str(ws.cell(r, 4).value)
+        dvt = clean_str(ws.cell(r, 5).value) or "Cái"
+        so_luong = to_num(ws.cell(r, 6).value, 0)
+        don_gia = to_num(ws.cell(r, 7).value, 0)
+        vat = to_num(ws.cell(r, 8).value, 8)
+        if not so_hd and not ten_hang:
+            continue
+        key = so_hd or f"ROW_{r}"
+        if key not in grouped:
+            grouped[key] = {
+                "so_hoa_don": so_hd,
+                "ngay_hoa_don": ngay_hd,
+                "company_ref": company_ref,
+                "thue_vat": vat,
+                "hang_hoa": [],
+            }
+            order_keys.append(key)
+        if ten_hang:
+            grouped[key]["hang_hoa"].append({
+                "ten": ten_hang,
+                "dvt": dvt,
+                "so_luong": so_luong,
+                "don_gia": don_gia,
+            })
+    return [grouped[k] for k in order_keys]
+
+
+@app.get("/")
+async def home():
+    return FileResponse(os.path.join(PUBLIC_DIR, "index.html"))
+
+
+@app.get("/customers.json")
+async def get_customers():
+    return FileResponse(os.path.join(PUBLIC_DIR, "customers.json"))
+
+
+@app.get("/api/extract")
+async def extract_status():
+    has_key = bool(os.environ.get("GEMINI_API_KEY", "").strip())
+    return {"has_server_key": has_key, "model": GEMINI_MODEL}
+
+
+@app.post("/api/extract")
+async def extract_invoice(request: Request):
+    try:
+        payload = await request.json()
+        api_key = os.environ.get("GEMINI_API_KEY", "").strip() or str(payload.get("api_key", "")).strip()
+        if not api_key:
+            return JSONResponse(
+                {"error": "Chưa có Gemini API Key. Hãy cấu hình GEMINI_API_KEY trên Vercel hoặc nhập Key trong mục Cài đặt."},
+                status_code=400,
+            )
+        file_b64 = payload.get("file_base64", "")
+        mime_type = payload.get("mime_type", "image/jpeg")
+        if not file_b64:
+            return JSONResponse({"error": "Thiếu dữ liệu ảnh/PDF hóa đơn."}, status_code=400)
+        return call_gemini(file_b64, mime_type, api_key)
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=500)
+
+
+@app.post("/api/export_excel")
+async def export_single(request: Request):
+    try:
+        payload = await request.json()
+        content, filename = build_excel_bytes(payload)
+        return Response(
+            content=content,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"},
+        )
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+@app.post("/api/export_batch")
+async def export_batch(request: Request):
+    try:
+        payload = await request.json()
+        dossiers = payload.get("dossiers", [])
+        if not dossiers:
+            raise ValueError("Danh sách hồ sơ trống.")
+        buf = io.BytesIO()
+        used_names = {}
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            for item in dossiers:
+                xlsx_bytes, filename = build_excel_bytes(item)
+                if filename in used_names:
+                    used_names[filename] += 1
+                    stem, ext = os.path.splitext(filename)
+                    filename = f"{stem}_{used_names[filename]}{ext}"
+                else:
+                    used_names[filename] = 1
+                zf.writestr(filename, xlsx_bytes)
+        return Response(
+            content=buf.getvalue(),
+            media_type="application/zip",
+            headers={"Content-Disposition": 'attachment; filename="Ho_so_Hang_Loat.zip"'},
+        )
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+@app.post("/api/parse_batch")
+async def parse_batch(request: Request):
+    try:
+        payload = await request.json()
+        b64 = payload.get("file_base64", "")
+        if not b64:
+            raise ValueError("Thiếu file Excel.")
+        return {"orders": parse_xlsx_orders(b64)}
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)

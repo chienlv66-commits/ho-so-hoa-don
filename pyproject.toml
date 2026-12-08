@@ -1,0 +1,11 @@
+[project]
+name = "ho-so-hoa-don"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi",
+    "openpyxl==3.1.5",
+]
+
+[tool.vercel]
+entrypoint = "api.index:app"

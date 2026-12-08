@@ -1,8 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
-    "api/*.py": {
-      "includeFiles": "api/Mau_Ho_So_Chuan.xlsx"
+    "api/index.py": {
+      "includeFiles": "{api/Mau_Ho_So_Chuan.xlsx,public/**}"
     }
   }
 }

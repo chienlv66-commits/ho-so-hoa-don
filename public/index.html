@@ -1,0 +1,1111 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Hệ thống Xuất Hồ Sơ Hóa Đơn - In Vạn Hải</title>
+<style>
+  :root { --primary: #1f4e78; --accent: #2563eb; --bg: #f1f5f9; --card: #ffffff; --border: #d9e1ec; --text: #1e293b; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", Arial, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 18px; }
+  .container { max-width: 1040px; margin: 0 auto; }
+  .header { background: var(--primary); color: #fff; padding: 16px 22px; border-radius: 10px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .header h1 { margin: 0; font-size: 19px; }
+  .header small { opacity: 0.85; font-size: 13px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 14px; }
+  .tab-btn { padding: 10px 18px; border: 1px solid var(--border); background: #fff; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 14px; color: #475569; }
+  .tab-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px 20px; margin-bottom: 14px; }
+  .card h2 { margin: 0 0 12px 0; font-size: 15px; color: var(--primary); border-bottom: 1px solid var(--border); padding-bottom: 8px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .full { grid-column: 1 / -1; }
+  @media (max-width: 700px) { .grid, .grid-3 { grid-template-columns: 1fr; } }
+  label { display: block; font-size: 12.5px; font-weight: 600; margin-bottom: 4px; color: #475569; }
+  input, select, textarea { width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13.5px; background: #fff; font-family: inherit; }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px rgba(37,99,235,0.15); }
+  .btn-group { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .pill { padding: 6px 12px; border: 1px solid #cbd5e1; background: #fff; border-radius: 20px; cursor: pointer; font-size: 13px; }
+  .pill.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+  .btn { padding: 9px 15px; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 13.5px; }
+  .btn-primary { background: var(--primary); color: #fff; }
+  .btn-primary:hover { background: #163a5a; }
+  .btn-accent { background: var(--accent); color: #fff; }
+  .btn-accent:hover { background: #1d4ed8; }
+  .btn-secondary { background: #e2e8f0; color: #1e293b; }
+  .btn-danger { background: #fee2e2; color: #b91c1c; padding: 5px 10px; font-size: 12px; }
+  .upload-box { border: 2px dashed #94a3b8; border-radius: 8px; padding: 18px; text-align: center; background: #f8fafc; cursor: pointer; transition: 0.2s; }
+  .upload-box:hover, .upload-box.drag { border-color: var(--accent); background: #eff6ff; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  th, td { border: 1px solid var(--border); padding: 7px 8px; text-align: left; font-size: 13px; }
+  th { background: #f1f5f9; font-weight: 600; }
+  .num { text-align: right; }
+  .center { text-align: center; }
+  .summary { margin-top: 10px; text-align: right; font-size: 14px; line-height: 1.7; }
+  .hidden { display: none !important; }
+  .hint { font-size: 12px; color: #64748b; margin-top: 4px; }
+  .status { margin-top: 10px; padding: 10px 14px; border-radius: 8px; font-size: 13.5px; }
+  .status.ok { background: #dcfce7; border: 1px solid #86efac; color: #166534; }
+  .status.err { background: #fee2e2; border: 1px solid #fca5a5; color: #991b1b; }
+  .status.info { background: #e0f2fe; border: 1px solid #7dd3fc; color: #075985; }
+  .modal-bg { position: fixed; inset: 0; background: rgba(15,23,42,0.55); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 16px; }
+  .modal { background: #fff; border-radius: 10px; max-width: 560px; width: 100%; padding: 20px; max-height: 90vh; overflow-y: auto; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 11.5px; font-weight: 600; }
+  .badge-ok { background: #dcfce7; color: #166534; }
+  .badge-warn { background: #fef3c7; color: #92400e; }
+
+  /* PRINT A4 PREVIEW */
+  .print-overlay { position: fixed; inset: 0; background: #334155; z-index: 100; overflow-y: auto; padding: 20px; }
+  .print-toolbar { max-width: 210mm; margin: 0 auto 14px auto; display: flex; justify-content: space-between; align-items: center; background: #fff; padding: 10px 16px; border-radius: 8px; }
+  .a4-page { width: 210mm; min-height: 297mm; background: #fff; margin: 0 auto 18px auto; padding: 15mm 14mm; font-family: "Times New Roman", Times, serif; font-size: 12pt; color: #000; box-shadow: 0 4px 20px rgba(0,0,0,0.35); }
+  .a4-page table { margin-top: 8px; border-collapse: collapse; width: 100%; }
+  .a4-page th, .a4-page td { border: 1px solid #000; padding: 5px 6px; font-size: 11.5pt; color: #000; background: #fff; }
+  .a4-page th { text-align: center; font-weight: bold; }
+  .bold { font-weight: bold; }
+  @media print {
+    body { background: #fff; padding: 0; margin: 0; }
+    .no-print { display: none !important; }
+    .print-overlay { position: static; background: #fff; padding: 0; overflow: visible; }
+    .print-toolbar { display: none !important; }
+    .a4-page { box-shadow: none; margin: 0; width: 100%; min-height: auto; page-break-after: always; padding: 10mm 12mm; }
+    .a4-page:last-child { page-break-after: auto; }
+  }
+</style>
+</head>
+<body>
+<div class="container no-print">
+  <div class="header">
+    <div>
+      <h1>HỆ THỐNG XUẤT HỒ SƠ HÓA ĐƠN - IN VẠN HẢI</h1>
+      <small>Xuất đơn lẻ hoặc hàng loạt (nhiều ảnh hóa đơn / file Excel / dán text) • Xuất Excel (.xlsx / .zip) & In PDF</small>
+    </div>
+    <div class="btn-group">
+      <button class="btn btn-secondary" onclick="openCustomerModal()">Danh bạ Khách hàng</button>
+      <button class="btn btn-secondary" onclick="openSettings()">Cài đặt Gemini Key</button>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab-btn active" id="tabSingle" onclick="switchTab('single')">1. Xuất từng Hóa đơn</button>
+    <button class="tab-btn" id="tabBatch" onclick="switchTab('batch')">2. Xuất Hàng Loạt (<span id="batchCount">0</span> hồ sơ)</button>
+  </div>
+
+  <!-- ================= TAB 1: SINGLE ================= -->
+  <div id="paneSingle">
+    <div class="card">
+      <h2>
+        <span>Đọc tự động từ Ảnh / PDF Hóa đơn (hoặc nhập tay bên dưới)</span>
+        <span id="keyBadge" style="font-size:12px; font-weight:normal; color:#64748b;"></span>
+      </h2>
+      <div id="dropZone" class="upload-box" onclick="document.getElementById('invoiceFile').click()">
+        <input type="file" id="invoiceFile" accept="image/*,application/pdf" multiple class="hidden" onchange="handleFilesUpload(this.files)" />
+        <div>Nhấn để chọn hoặc kéo thả <b>1 hoặc NHIỀU Ảnh / File PDF hóa đơn</b> vào đây</div>
+        <div class="hint">Chọn 1 file để điền vào biểu mẫu • Chọn nhiều file để tự động đọc & xuất hàng loạt</div>
+      </div>
+      <div id="extractStatus" class="status hidden"></div>
+    </div>
+
+    <div class="card">
+      <h2>
+        <span>Thông tin Khách hàng & Hóa đơn (có thể sửa hoặc xóa trống bất kỳ mục nào)</span>
+        <button class="btn btn-secondary" style="padding:5px 10px; font-size:12px;" onclick="saveCurrentCustomer()">+ Lưu vào Danh bạ</button>
+      </h2>
+      <div class="grid">
+        <div class="full">
+          <label>Chọn nhanh Công ty (tự điền MST, Địa chỉ, SĐT, Người đại diện, Chức vụ & gợi ý người giao nhận)</label>
+          <select id="customerSelect" onchange="onSelectCustomer()"></select>
+        </div>
+        <div>
+          <label>Tên công ty khách hàng</label>
+          <input id="ten_cong_ty" list="companyNameList" placeholder="Gõ tên công ty..." oninput="onCompanyTyped()" />
+          <datalist id="companyNameList"></datalist>
+        </div>
+        <div>
+          <label>Mã số thuế</label>
+          <input id="mst" placeholder="VD: 2500422677" oninput="refreshSuggestions()" />
+        </div>
+        <div class="full">
+          <label>Địa chỉ</label>
+          <input id="dia_chi" placeholder="Có thể xóa trống nếu không cần ghi..." />
+        </div>
+        <div>
+          <label>Người đại diện (HĐNT)</label>
+          <input id="nguoi_dai_dien" placeholder="Có thể xóa trống..." />
+        </div>
+        <div>
+          <label>Chức vụ</label>
+          <input id="chuc_vu" placeholder="VD: Giám đốc" />
+        </div>
+        <div>
+          <label>Số điện thoại (tùy chọn)</label>
+          <input id="sdt" placeholder="Có thể xóa trống..." />
+        </div>
+        <div>
+          <label>Số hóa đơn</label>
+          <input id="so_hoa_don" value="147" />
+        </div>
+        <div>
+          <label>Ngày hóa đơn (DD/MM/YYYY)</label>
+          <input id="ngay_hoa_don" value="27/03/2026" oninput="updateOrderDatePreview()" />
+        </div>
+        <div>
+          <label>Thuế suất VAT (%)</label>
+          <input id="thue_vat" type="number" step="0.1" value="8" oninput="recalcTotals()" />
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span>Tùy chọn Ngày đặt hàng, Địa điểm giao & Người giao nhận</span></h2>
+      <div class="grid">
+        <div>
+          <label>Lùi ngày Đơn đặt hàng so với ngày hóa đơn</label>
+          <div class="btn-group">
+            <button type="button" class="pill active" data-days="3" onclick="setBackDays(3, this)">3 ngày</button>
+            <button type="button" class="pill" data-days="4" onclick="setBackDays(4, this)">4 ngày</button>
+            <button type="button" class="pill" data-days="5" onclick="setBackDays(5, this)">5 ngày</button>
+            <input id="back_days" type="number" value="3" min="0" style="width:75px;" oninput="updateOrderDatePreview()" />
+          </div>
+          <div class="hint">Ngày Đơn đặt hàng dự kiến: <b id="orderDatePreview">--/--/----</b></div>
+        </div>
+        <div>
+          <label>Địa điểm giao hàng (Đơn đặt hàng)</label>
+          <div class="btn-group" style="margin-bottom:6px;">
+            <button type="button" class="pill active" id="btnAddrDefault" onclick="setAddrMode('default')">Mặc định (In Vạn Hải)</button>
+            <button type="button" class="pill" id="btnAddrCustom" onclick="setAddrMode('custom')">Tùy chỉnh địa chỉ</button>
+          </div>
+          <div id="customAddrBox" class="hidden">
+            <input id="dia_diem_giao" list="addrSuggestions" placeholder="Nhập địa chỉ giao hàng..." />
+            <datalist id="addrSuggestions"></datalist>
+            <div class="hint" id="addrHint"></div>
+          </div>
+        </div>
+        <div class="full">
+          <label>Người giao hàng / Người nhận hàng (Biên bản giao nhận)</label>
+          <div class="btn-group" style="margin-bottom:8px;">
+            <button type="button" class="pill active" id="btnPeopleBlank" onclick="setPeopleMode(false)">Để trống (ký tay)</button>
+            <button type="button" class="pill" id="btnPeopleFill" onclick="setPeopleMode(true)">Điền sẵn tên (có gợi ý)</button>
+          </div>
+          <div id="peopleBox" class="grid hidden">
+            <div>
+              <label>Người giao hàng (Bên A - In Vạn Hải)</label>
+              <input id="nguoi_giao" list="giaoSuggestions" placeholder="Họ tên người giao..." onchange="autoFillTitle('giao')" />
+              <datalist id="giaoSuggestions"></datalist>
+            </div>
+            <div>
+              <label>Chức vụ (Bên A)</label>
+              <input id="chuc_vu_giao" placeholder="VD: Nhân viên giao hàng" />
+            </div>
+            <div>
+              <label>Người nhận hàng (Bên B - Khách hàng)</label>
+              <input id="nguoi_nhan" list="nhanSuggestions" placeholder="Họ tên người nhận..." onchange="autoFillTitle('nhan')" />
+              <datalist id="nhanSuggestions"></datalist>
+            </div>
+            <div>
+              <label>Chức vụ (Bên B)</label>
+              <input id="chuc_vu_nhan" placeholder="VD: Thủ kho / Kế toán" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span>Danh sách hàng hóa</span></h2>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:44px;">STT</th>
+            <th>Tên hàng hóa</th>
+            <th style="width:85px;">ĐVT</th>
+            <th style="width:110px;">Số lượng</th>
+            <th style="width:110px;">Đơn giá</th>
+            <th style="width:130px;">Thành tiền</th>
+            <th style="width:65px;"></th>
+          </tr>
+        </thead>
+        <tbody id="itemsBody"></tbody>
+      </table>
+      <div style="margin-top:10px; display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px;">
+        <button class="btn btn-secondary" onclick="addItemRow()">+ Thêm dòng hàng hóa</button>
+        <div class="summary">
+          <div>Cộng tiền hàng: <b id="sumAmount">0</b></div>
+          <div>Tiền thuế VAT: <b id="vatAmount">0</b></div>
+          <div>Tổng cộng thanh toán: <b id="totalAmount" style="color:var(--primary); font-size:16px;">0</b></div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap;">
+      <button class="btn btn-secondary" onclick="addCurrentToBatch()">+ Đưa vào Hàng loạt</button>
+      <button class="btn btn-secondary" onclick="openPrintPreview([collectPayload()])">Xem trước & In / Xuất PDF</button>
+      <button class="btn btn-primary" onclick="downloadExcel()">Tải file Excel (.xlsx)</button>
+    </div>
+    <div id="exportStatus" class="status hidden"></div>
+  </div>
+
+  <!-- ================= TAB 2: BATCH ================= -->
+  <div id="paneBatch" class="hidden">
+    <div class="card">
+      <h2><span>Cách 1: Tải hàng loạt Ảnh / PDF Hóa đơn (dùng Gemini AI)</span></h2>
+      <div id="batchDropZone" class="upload-box" onclick="document.getElementById('batchImageFiles').click()">
+        <input type="file" id="batchImageFiles" accept="image/*,application/pdf" multiple class="hidden" onchange="handleFilesUpload(this.files)" />
+        <div>Nhấn để chọn hoặc kéo thả <b>NHIỀU ảnh chụp / PDF hóa đơn</b> (10, 20, 50 ảnh...)</div>
+        <div class="hint">Hệ thống tự đọc từng hóa đơn, tự điền thông tin công ty từ Danh bạ và gom vào danh sách bên dưới</div>
+      </div>
+      <div id="batchExtractStatus" class="status hidden"></div>
+    </div>
+
+    <div class="card">
+      <h2>
+        <span>Cách 2: Nhập hàng loạt từ File Excel hoặc Dán bảng Text (không cần Gemini Key)</span>
+        <button class="btn btn-secondary" style="padding:5px 10px; font-size:12px;" onclick="downloadBatchSampleCsv()">Tải file mẫu CSV</button>
+      </h2>
+      <div class="grid">
+        <div class="full">
+          <label>Tải lên file Excel (.xlsx) danh sách đơn hàng</label>
+          <div class="btn-group">
+            <input type="file" id="batchExcelFile" accept=".xlsx" onchange="handleBatchExcelUpload(this.files[0])" style="max-width:360px;" />
+            <span class="hint">Cột theo thứ tự: Số HĐ | Ngày HĐ | MST hoặc Tên công ty | Tên hàng | ĐVT | Số lượng | Đơn giá | VAT(%)</span>
+          </div>
+        </div>
+        <div class="full">
+          <label>Hoặc copy bảng từ Excel / gõ danh sách đơn hàng dán vào đây (ngăn cách bằng Tab hoặc dấu `|`):</label>
+          <textarea id="batchTextInput" rows="5" placeholder="147&#9;27/03/2026&#9;2500422677&#9;Decal dán 2,5x3&#9;Cái&#9;15000&#9;500&#9;8&#10;147&#9;27/03/2026&#9;2500422677&#9;Decal dán 3,2x4&#9;Cái&#9;5000&#9;710&#9;8&#10;148&#9;28/03/2026&#9;CÔNG TY CỔ PHẦN SỰ KIỆN CƯỜNG AN&#9;Nhãn dán 4x6&#9;Cái&#9;10000&#9;600&#9;8"></textarea>
+          <div style="margin-top:8px;">
+            <button class="btn btn-accent" onclick="parseBatchText()">Phân tích & Đưa vào danh sách</button>
+          </div>
+        </div>
+      </div>
+      <div id="batchImportStatus" class="status hidden"></div>
+    </div>
+
+    <div class="card">
+      <h2>
+        <span>Danh sách Bộ hồ sơ chờ xuất (<span id="batchCountTitle">0</span> hóa đơn)</span>
+        <button class="btn btn-danger" onclick="clearBatch()">Xóa toàn bộ danh sách</button>
+      </h2>
+      <table>
+        <thead>
+          <tr>
+            <th>STT</th>
+            <th>Số HĐ</th>
+            <th>Ngày HĐ</th>
+            <th>Khách hàng</th>
+            <th>Số mặt hàng</th>
+            <th class="num">Tổng thanh toán</th>
+            <th>Thao tác</th>
+          </tr>
+        </thead>
+        <tbody id="batchTableBody">
+          <tr><td colspan="7" class="center" style="color:#64748b;">Chưa có hóa đơn nào trong danh sách hàng loạt.</td></tr>
+        </tbody>
+      </table>
+      <div style="margin-top:14px; display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap;">
+        <button class="btn btn-secondary" onclick="printBatchAll()">Xem trước & In / Xuất PDF tất cả (A4)</button>
+        <button class="btn btn-primary" onclick="downloadBatchZip()">Tải toàn bộ file Excel (.zip)</button>
+      </div>
+      <div id="batchExportStatus" class="status hidden"></div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL CAI DAT GEMINI KEY -->
+<div id="settingsModal" class="modal-bg hidden">
+  <div class="modal">
+    <h3 style="margin-top:0;">Cài đặt Gemini API Key</h3>
+    <p style="font-size:13px; color:#475569;">
+      Nếu đã cấu hình biến môi trường <code>GEMINI_API_KEY</code> trên Vercel thì mọi người dùng đều dùng được luôn.
+      Nếu chưa cấu hình trên server, anh dán Key vào ô dưới (lưu riêng trên trình duyệt này):
+    </p>
+    <label>Gemini API Key</label>
+    <input id="geminiKeyInput" type="password" placeholder="AIzaSy..." />
+    <div style="margin-top:14px; display:flex; justify-content:flex-end; gap:8px;">
+      <button class="btn btn-secondary" onclick="closeModal('settingsModal')">Đóng</button>
+      <button class="btn btn-primary" onclick="saveSettings()">Lưu Key</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL QUAN LY DANH BA -->
+<div id="customerModal" class="modal-bg hidden">
+  <div class="modal" style="max-width:760px;">
+    <h3 style="margin-top:0;">Quản lý Danh bạ Khách hàng</h3>
+    <div class="btn-group" style="margin-bottom:10px;">
+      <button class="btn btn-secondary" onclick="exportCustomersJson()">Xuất file Danh bạ (.json)</button>
+      <button class="btn btn-secondary" onclick="document.getElementById('importCustFile').click()">Nhập file Danh bạ (.json)</button>
+      <input type="file" id="importCustFile" accept=".json" class="hidden" onchange="importCustomersJson(this.files[0])" />
+    </div>
+    <table>
+      <thead><tr><th>Tên công ty</th><th>MST</th><th>Người đại diện</th><th></th></tr></thead>
+      <tbody id="custTableBody"></tbody>
+    </table>
+    <div style="margin-top:14px; text-align:right;">
+      <button class="btn btn-primary" onclick="closeModal('customerModal')">Đóng</button>
+    </div>
+  </div>
+</div>
+
+<!-- PRINT PREVIEW A4 -->
+<div id="printOverlay" class="print-overlay hidden">
+  <div class="print-toolbar">
+    <b id="printTitle">Bản xem trước A4</b>
+    <div class="btn-group">
+      <button class="btn btn-accent" onclick="window.print()">In / Lưu thành PDF</button>
+      <button class="btn btn-secondary" onclick="document.getElementById('printOverlay').classList.add('hidden')">Đóng</button>
+    </div>
+  </div>
+  <div id="printPages"></div>
+</div>
+
+<script>
+const LS_CUSTOMERS = 'vh_customers_v1';
+const LS_HISTORY = 'vh_history_v1';
+const LS_KEY = 'vh_gemini_key';
+
+let customers = [];
+let historyMap = {};
+let batchList = [];
+let addrMode = 'default';
+let fillPeople = false;
+let hasServerKey = false;
+
+function switchTab(tab) {
+  document.getElementById('tabSingle').classList.toggle('active', tab === 'single');
+  document.getElementById('tabBatch').classList.toggle('active', tab === 'batch');
+  document.getElementById('paneSingle').classList.toggle('hidden', tab !== 'single');
+  document.getElementById('paneBatch').classList.toggle('hidden', tab !== 'batch');
+}
+
+async function initApp() {
+  try {
+    const r = await fetch('/api/extract');
+    if (r.ok) { hasServerKey = !!(await r.json()).has_server_key; }
+  } catch (e) {}
+  document.getElementById('keyBadge').textContent = hasServerKey
+    ? '✓ Đã kết nối Gemini API trên hệ thống'
+    : (localStorage.getItem(LS_KEY) ? '✓ Đang dùng Gemini Key cá nhân' : 'Chưa có Gemini Key (chỉ cần khi đọc ảnh)');
+
+  let baseCust = [];
+  try {
+    const res = await fetch('/customers.json');
+    if (res.ok) baseCust = await res.json();
+  } catch (e) {}
+
+  const saved = JSON.parse(localStorage.getItem(LS_CUSTOMERS) || '[]');
+  const merged = [...baseCust];
+  saved.forEach(sc => {
+    const idx = merged.findIndex(x => (x.mst && x.mst === sc.mst) || x.ten_cong_ty.toLowerCase() === sc.ten_cong_ty.toLowerCase());
+    if (idx >= 0) merged[idx] = sc;
+    else merged.push(sc);
+  });
+  customers = merged;
+  historyMap = JSON.parse(localStorage.getItem(LS_HISTORY) || '{}');
+  renderCustomerSelect();
+  if (customers.length > 0) {
+    document.getElementById('customerSelect').value = '0';
+    onSelectCustomer();
+  }
+}
+
+function renderCustomerSelect() {
+  const sel = document.getElementById('customerSelect');
+  const list = document.getElementById('companyNameList');
+  sel.innerHTML = '<option value="">-- Chọn công ty từ danh bạ (hoặc nhập mới bên dưới) --</option>';
+  list.innerHTML = '';
+  customers.forEach((c, i) => {
+    const opt = document.createElement('option');
+    opt.value = i;
+    opt.textContent = `${c.ten_cong_ty}${c.mst ? ' (MST: ' + c.mst + ')' : ''}`;
+    sel.appendChild(opt);
+    const dl = document.createElement('option');
+    dl.value = c.ten_cong_ty;
+    list.appendChild(dl);
+  });
+}
+
+function findCustomerMatch(mst, name) {
+  const mstClean = (mst || '').replace(/\s+/g, '');
+  const nameClean = (name || '').trim().toLowerCase();
+  return customers.find(c =>
+    (mstClean && (c.mst || '').replace(/\s+/g, '') === mstClean) ||
+    (nameClean && c.ten_cong_ty.toLowerCase() === nameClean)
+  );
+}
+
+function applyCustomerObj(c) {
+  if (!c) return;
+  document.getElementById('ten_cong_ty').value = c.ten_cong_ty || '';
+  document.getElementById('mst').value = c.mst || '';
+  document.getElementById('dia_chi').value = c.dia_chi || '';
+  document.getElementById('nguoi_dai_dien').value = c.nguoi_dai_dien || '';
+  document.getElementById('chuc_vu').value = c.chuc_vu || '';
+  document.getElementById('sdt').value = c.sdt || '';
+  refreshSuggestions();
+}
+
+function onSelectCustomer() {
+  const v = document.getElementById('customerSelect').value;
+  if (v === '') return;
+  applyCustomerObj(customers[Number(v)]);
+}
+
+function onCompanyTyped() {
+  const val = document.getElementById('ten_cong_ty').value.trim().toLowerCase();
+  const found = customers.find(c => c.ten_cong_ty.toLowerCase() === val);
+  if (found) applyCustomerObj(found);
+  else refreshSuggestions();
+}
+
+function saveCurrentCustomer() {
+  const obj = {
+    ten_cong_ty: document.getElementById('ten_cong_ty').value.trim(),
+    mst: document.getElementById('mst').value.trim(),
+    dia_chi: document.getElementById('dia_chi').value.trim(),
+    nguoi_dai_dien: document.getElementById('nguoi_dai_dien').value.trim(),
+    chuc_vu: document.getElementById('chuc_vu').value.trim(),
+    sdt: document.getElementById('sdt').value.trim(),
+  };
+  if (!obj.ten_cong_ty) return alert('Vui lòng nhập Tên công ty trước khi lưu.');
+  const idx = customers.findIndex(x => (obj.mst && x.mst === obj.mst) || x.ten_cong_ty.toLowerCase() === obj.ten_cong_ty.toLowerCase());
+  if (idx >= 0) customers[idx] = obj;
+  else customers.push(obj);
+  localStorage.setItem(LS_CUSTOMERS, JSON.stringify(customers));
+  renderCustomerSelect();
+  alert('Đã lưu thông tin công ty vào Danh bạ!');
+}
+
+function getCompanyHistory() {
+  const mst = document.getElementById('mst').value.trim();
+  const name = document.getElementById('ten_cong_ty').value.trim().toLowerCase();
+  return historyMap[mst] || historyMap[name] || { dia_diem_giao: [], nguoi_giao: [], nguoi_nhan: [] };
+}
+
+function refreshSuggestions() {
+  const h = getCompanyHistory();
+  const fillList = (id, arr, getVal) => {
+    const dl = document.getElementById(id);
+    dl.innerHTML = '';
+    (arr || []).forEach(x => { const opt = document.createElement('option'); opt.value = getVal(x); dl.appendChild(opt); });
+  };
+  fillList('addrSuggestions', h.dia_diem_giao, x => x);
+  fillList('giaoSuggestions', h.nguoi_giao, x => x.ten);
+  fillList('nhanSuggestions', h.nguoi_nhan, x => x.ten);
+  document.getElementById('addrHint').textContent = (h.dia_diem_giao && h.dia_diem_giao.length)
+    ? 'Gợi ý đã từng giao: ' + h.dia_diem_giao.join(' | ') : '';
+}
+
+function autoFillTitle(type) {
+  const h = getCompanyHistory();
+  if (type === 'giao') {
+    const v = document.getElementById('nguoi_giao').value.trim();
+    const f = (h.nguoi_giao || []).find(x => x.ten === v);
+    if (f && f.chuc_vu) document.getElementById('chuc_vu_giao').value = f.chuc_vu;
+  } else {
+    const v = document.getElementById('nguoi_nhan').value.trim();
+    const f = (h.nguoi_nhan || []).find(x => x.ten === v);
+    if (f && f.chuc_vu) document.getElementById('chuc_vu_nhan').value = f.chuc_vu;
+  }
+}
+
+function recordHistory(payload) {
+  const key = payload.mst || (payload.ten_cong_ty || '').toLowerCase();
+  if (!key) return;
+  const h = historyMap[key] || { dia_diem_giao: [], nguoi_giao: [], nguoi_nhan: [] };
+  if (payload.dia_diem_giao && payload.dia_diem_giao !== 'CÔNG TY TNHH IN VẠN HẢI') {
+    h.dia_diem_giao = [payload.dia_diem_giao, ...h.dia_diem_giao.filter(x => x !== payload.dia_diem_giao)].slice(0, 10);
+  }
+  if (payload.dien_nguoi_giao_nhan && payload.nguoi_giao) {
+    h.nguoi_giao = [{ ten: payload.nguoi_giao, chuc_vu: payload.chuc_vu_giao }, ...h.nguoi_giao.filter(x => x.ten !== payload.nguoi_giao)].slice(0, 10);
+  }
+  if (payload.dien_nguoi_giao_nhan && payload.nguoi_nhan) {
+    h.nguoi_nhan = [{ ten: payload.nguoi_nhan, chuc_vu: payload.chuc_vu_nhan }, ...h.nguoi_nhan.filter(x => x.ten !== payload.nguoi_nhan)].slice(0, 10);
+  }
+  historyMap[key] = h;
+  localStorage.setItem(LS_HISTORY, JSON.stringify(historyMap));
+  refreshSuggestions();
+}
+
+function setBackDays(days, el) {
+  document.getElementById('back_days').value = days;
+  document.querySelectorAll('[data-days]').forEach(b => b.classList.remove('active'));
+  if (el) el.classList.add('active');
+  updateOrderDatePreview();
+}
+
+function calcOrderDate(ngayHdStr, back) {
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec((ngayHdStr || '').trim());
+  if (!m) return null;
+  const d = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+  d.setDate(d.getDate() - back);
+  return {
+    d: String(d.getDate()).padStart(2, '0'),
+    m: String(d.getMonth() + 1).padStart(2, '0'),
+    y: d.getFullYear(),
+    str: `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`
+  };
+}
+
+function updateOrderDatePreview() {
+  const back = parseInt(document.getElementById('back_days').value || '3', 10);
+  const res = calcOrderDate(document.getElementById('ngay_hoa_don').value, back);
+  document.getElementById('orderDatePreview').textContent = res ? res.str : '--/--/----';
+}
+
+function setAddrMode(mode) {
+  addrMode = mode;
+  document.getElementById('btnAddrDefault').classList.toggle('active', mode === 'default');
+  document.getElementById('btnAddrCustom').classList.toggle('active', mode === 'custom');
+  document.getElementById('customAddrBox').classList.toggle('hidden', mode === 'default');
+}
+
+function setPeopleMode(val) {
+  fillPeople = val;
+  document.getElementById('btnPeopleBlank').classList.toggle('active', !val);
+  document.getElementById('btnPeopleFill').classList.toggle('active', val);
+  document.getElementById('peopleBox').classList.toggle('hidden', !val);
+}
+
+function addItemRow(item = { ten: '', dvt: 'Cái', so_luong: 0, don_gia: 0 }) {
+  const tr = document.createElement('tr');
+  tr.innerHTML = `
+    <td class="stt center"></td>
+    <td><input class="it-ten" value="${item.ten || ''}" /></td>
+    <td><input class="it-dvt" value="${item.dvt || 'Cái'}" /></td>
+    <td><input class="it-sl num" type="number" value="${item.so_luong || 0}" oninput="recalcTotals()" /></td>
+    <td><input class="it-dg num" type="number" value="${item.don_gia || 0}" oninput="recalcTotals()" /></td>
+    <td class="it-tt num">0</td>
+    <td class="center"><button class="btn btn-danger" onclick="this.closest('tr').remove(); recalcTotals();">Xóa</button></td>
+  `;
+  document.getElementById('itemsBody').appendChild(tr);
+  recalcTotals();
+}
+
+function recalcTotals() {
+  let sum = 0;
+  document.querySelectorAll('#itemsBody tr').forEach((tr, i) => {
+    tr.querySelector('.stt').textContent = i + 1;
+    const sl = parseFloat(tr.querySelector('.it-sl').value || '0');
+    const dg = parseFloat(tr.querySelector('.it-dg').value || '0');
+    const tt = sl * dg;
+    sum += tt;
+    tr.querySelector('.it-tt').textContent = tt.toLocaleString('vi-VN');
+  });
+  const vatRate = parseFloat(document.getElementById('thue_vat').value || '0');
+  const vat = Math.round(sum * vatRate / 100);
+  document.getElementById('sumAmount').textContent = sum.toLocaleString('vi-VN');
+  document.getElementById('vatAmount').textContent = vat.toLocaleString('vi-VN');
+  document.getElementById('totalAmount').textContent = (sum + vat).toLocaleString('vi-VN');
+}
+
+function collectPayload() {
+  const hang_hoa = [];
+  document.querySelectorAll('#itemsBody tr').forEach(tr => {
+    const ten = tr.querySelector('.it-ten').value.trim();
+    if (ten) {
+      hang_hoa.push({
+        ten,
+        dvt: tr.querySelector('.it-dvt').value.trim(),
+        so_luong: parseFloat(tr.querySelector('.it-sl').value || '0'),
+        don_gia: parseFloat(tr.querySelector('.it-dg').value || '0'),
+      });
+    }
+  });
+  return {
+    so_hoa_don: document.getElementById('so_hoa_don').value.trim(),
+    ngay_hoa_don: document.getElementById('ngay_hoa_don').value.trim(),
+    back_days: parseInt(document.getElementById('back_days').value || '3', 10),
+    ten_cong_ty: document.getElementById('ten_cong_ty').value.trim(),
+    mst: document.getElementById('mst').value.trim(),
+    dia_chi: document.getElementById('dia_chi').value.trim(),
+    nguoi_dai_dien: document.getElementById('nguoi_dai_dien').value.trim(),
+    chuc_vu: document.getElementById('chuc_vu').value.trim(),
+    sdt: document.getElementById('sdt').value.trim(),
+    thue_vat: parseFloat(document.getElementById('thue_vat').value || '8'),
+    dia_diem_giao: addrMode === 'default' ? 'CÔNG TY TNHH IN VẠN HẢI' : document.getElementById('dia_diem_giao').value.trim(),
+    dien_nguoi_giao_nhan: fillPeople,
+    nguoi_giao: document.getElementById('nguoi_giao').value.trim(),
+    chuc_vu_giao: document.getElementById('chuc_vu_giao').value.trim(),
+    nguoi_nhan: document.getElementById('nguoi_nhan').value.trim(),
+    chuc_vu_nhan: document.getElementById('chuc_vu_nhan').value.trim(),
+    hang_hoa,
+  };
+}
+
+function loadPayloadToForm(p) {
+  document.getElementById('so_hoa_don').value = p.so_hoa_don || '';
+  document.getElementById('ngay_hoa_don').value = p.ngay_hoa_don || '';
+  document.getElementById('back_days').value = p.back_days ?? 3;
+  document.getElementById('ten_cong_ty').value = p.ten_cong_ty || '';
+  document.getElementById('mst').value = p.mst || '';
+  document.getElementById('dia_chi').value = p.dia_chi || '';
+  document.getElementById('nguoi_dai_dien').value = p.nguoi_dai_dien || '';
+  document.getElementById('chuc_vu').value = p.chuc_vu || '';
+  document.getElementById('sdt').value = p.sdt || '';
+  document.getElementById('thue_vat').value = p.thue_vat ?? 8;
+  document.getElementById('itemsBody').innerHTML = '';
+  (p.hang_hoa || []).forEach(it => addItemRow(it));
+  updateOrderDatePreview();
+  refreshSuggestions();
+}
+
+function readFileAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result.split(',')[1]);
+    r.onerror = reject;
+    r.readAsDataURL(file);
+  });
+}
+
+async function extractOneFile(file) {
+  const b64 = await readFileAsBase64(file);
+  const res = await fetch('/api/extract', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      file_base64: b64,
+      mime_type: file.type || 'image/jpeg',
+      api_key: localStorage.getItem(LS_KEY) || ''
+    })
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Lỗi trích xuất');
+
+  const matched = findCustomerMatch(data.mst, data.ten_cong_ty);
+  const baseDefaults = collectPayload();
+  return {
+    so_hoa_don: data.so_hoa_don || '',
+    ngay_hoa_don: data.ngay_hoa_don || '',
+    back_days: baseDefaults.back_days,
+    ten_cong_ty: matched ? matched.ten_cong_ty : (data.ten_cong_ty || ''),
+    mst: matched ? matched.mst : (data.mst || ''),
+    dia_chi: matched ? matched.dia_chi : (data.dia_chi || ''),
+    nguoi_dai_dien: matched ? (matched.nguoi_dai_dien || '') : '',
+    chuc_vu: matched ? (matched.chuc_vu || '') : '',
+    sdt: matched ? (matched.sdt || '') : '',
+    thue_vat: data.thue_vat ?? 8,
+    dia_diem_giao: baseDefaults.dia_diem_giao,
+    dien_nguoi_giao_nhan: baseDefaults.dien_nguoi_giao_nhan,
+    nguoi_giao: baseDefaults.nguoi_giao,
+    chuc_vu_giao: baseDefaults.chuc_vu_giao,
+    nguoi_nhan: baseDefaults.nguoi_nhan,
+    chuc_vu_nhan: baseDefaults.chuc_vu_nhan,
+    hang_hoa: Array.isArray(data.hang_hoa) ? data.hang_hoa : [],
+    _matched: !!matched,
+  };
+}
+
+// Drag & Drop for single & batch
+['dropZone', 'batchDropZone'].forEach(id => {
+  const el = document.getElementById(id);
+  el.addEventListener('dragover', e => { e.preventDefault(); el.classList.add('drag'); });
+  el.addEventListener('dragleave', () => el.classList.remove('drag'));
+  el.addEventListener('drop', e => {
+    e.preventDefault(); el.classList.remove('drag');
+    if (e.dataTransfer.files.length) handleFilesUpload(e.dataTransfer.files);
+  });
+});
+
+async function handleFilesUpload(fileList) {
+  const files = Array.from(fileList || []);
+  if (!files.length) return;
+
+  if (files.length === 1 && !document.getElementById('paneSingle').classList.contains('hidden')) {
+    const st = document.getElementById('extractStatus');
+    st.className = 'status info';
+    st.textContent = `Đang đọc hóa đơn "${files[0].name}" bằng Gemini AI...`;
+    st.classList.remove('hidden');
+    try {
+      const p = await extractOneFile(files[0]);
+      loadPayloadToForm(p);
+      st.className = 'status ok';
+      st.textContent = p._matched
+        ? `Đã trích xuất hóa đơn ${p.so_hoa_don} và tự khớp "${p.ten_cong_ty}" từ Danh bạ!`
+        : `Đã trích xuất hóa đơn ${p.so_hoa_don}. Công ty chưa có trong Danh bạ, anh có thể điền thêm Người đại diện rồi bấm "+ Lưu vào Danh bạ".`;
+    } catch (e) {
+      st.className = 'status err';
+      st.textContent = 'Lỗi: ' + e.message;
+    }
+    return;
+  }
+
+  // Multi-file batch mode
+  switchTab('batch');
+  const st = document.getElementById('batchExtractStatus');
+  st.className = 'status info';
+  st.classList.remove('hidden');
+  let okCount = 0;
+  let errors = [];
+  for (let i = 0; i < files.length; i++) {
+    st.textContent = `Đang đọc hóa đơn ${i + 1}/${files.length}: "${files[i].name}"...`;
+    try {
+      const p = await extractOneFile(files[i]);
+      batchList.push(p);
+      renderBatchTable();
+      okCount++;
+    } catch (e) {
+      errors.push(`${files[i].name}: ${e.message}`);
+    }
+  }
+  st.className = errors.length ? 'status err' : 'status ok';
+  st.textContent = `Hoàn tất: đọc thành công ${okCount}/${files.length} hóa đơn.` + (errors.length ? ` Lỗi: ${errors.join('; ')}` : '');
+}
+
+function addCurrentToBatch() {
+  const p = collectPayload();
+  if (!p.hang_hoa.length) return alert('Cần ít nhất 1 dòng hàng hóa.');
+  batchList.push(p);
+  renderBatchTable();
+  switchTab('batch');
+}
+
+function mapCompanyRefToDossier(order) {
+  const ref = (order.company_ref || '').trim();
+  const matched = findCustomerMatch(ref, ref);
+  const baseDefaults = collectPayload();
+  return {
+    so_hoa_don: order.so_hoa_don || '',
+    ngay_hoa_don: order.ngay_hoa_don || '',
+    back_days: baseDefaults.back_days,
+    ten_cong_ty: matched ? matched.ten_cong_ty : (ref || baseDefaults.ten_cong_ty),
+    mst: matched ? matched.mst : (/^\d{8,14}$/.test(ref) ? ref : ''),
+    dia_chi: matched ? matched.dia_chi : '',
+    nguoi_dai_dien: matched ? (matched.nguoi_dai_dien || '') : '',
+    chuc_vu: matched ? (matched.chuc_vu || '') : '',
+    sdt: matched ? (matched.sdt || '') : '',
+    thue_vat: order.thue_vat ?? 8,
+    dia_diem_giao: baseDefaults.dia_diem_giao,
+    dien_nguoi_giao_nhan: baseDefaults.dien_nguoi_giao_nhan,
+    nguoi_giao: baseDefaults.nguoi_giao,
+    chuc_vu_giao: baseDefaults.chuc_vu_giao,
+    nguoi_nhan: baseDefaults.nguoi_nhan,
+    chuc_vu_nhan: baseDefaults.chuc_vu_nhan,
+    hang_hoa: order.hang_hoa || [],
+    _matched: !!matched,
+  };
+}
+
+async function handleBatchExcelUpload(file) {
+  if (!file) return;
+  const st = document.getElementById('batchImportStatus');
+  st.className = 'status info';
+  st.textContent = `Đang đọc file "${file.name}"...`;
+  st.classList.remove('hidden');
+  try {
+    const b64 = await readFileAsBase64(file);
+    const res = await fetch('/api/parse_batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ file_base64: b64 })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Lỗi đọc file Excel');
+    const orders = data.orders || [];
+    orders.forEach(o => batchList.push(mapCompanyRefToDossier(o)));
+    renderBatchTable();
+    st.className = 'status ok';
+    st.textContent = `Đã nạp ${orders.length} bộ hồ sơ từ file Excel!`;
+  } catch (e) {
+    st.className = 'status err';
+    st.textContent = 'Lỗi: ' + e.message;
+  }
+}
+
+function parseBatchText() {
+  const raw = document.getElementById('batchTextInput').value.trim();
+  const st = document.getElementById('batchImportStatus');
+  if (!raw) return alert('Hãy dán dữ liệu danh sách đơn hàng vào ô.');
+  const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const grouped = {};
+  const keys = [];
+  lines.forEach((line, idx) => {
+    const cols = line.includes('\t') ? line.split('\t') : line.split('|');
+    if (cols.length < 4) return;
+    const so_hd = (cols[0] || '').trim();
+    const ngay_hd = (cols[1] || '').trim();
+    const company_ref = (cols[2] || '').trim();
+    const ten_hang = (cols[3] || '').trim();
+    const dvt = (cols[4] || 'Cái').trim();
+    const sl = parseFloat(String(cols[5] || '0').replace(/,/g, '')) || 0;
+    const dg = parseFloat(String(cols[6] || '0').replace(/,/g, '')) || 0;
+    const vat = parseFloat(String(cols[7] || '8').replace(/%/g, '')) || 8;
+    const k = so_hd || `ROW_${idx}`;
+    if (!grouped[k]) {
+      grouped[k] = { so_hoa_don: so_hd, ngay_hoa_don: ngay_hd, company_ref, thue_vat: vat, hang_hoa: [] };
+      keys.push(k);
+    }
+    if (ten_hang) grouped[k].hang_hoa.push({ ten: ten_hang, dvt, so_luong: sl, don_gia: dg });
+  });
+  keys.forEach(k => batchList.push(mapCompanyRefToDossier(grouped[k])));
+  renderBatchTable();
+  st.className = 'status ok';
+  st.textContent = `Đã phân tích và thêm ${keys.length} bộ hồ sơ vào danh sách!`;
+  st.classList.remove('hidden');
+}
+
+function downloadBatchSampleCsv() {
+  const csv = '\uFEFFSo_HD,Ngay_HD,MST_hoac_Ten_Cong_Ty,Ten_hang_hoa,DVT,So_luong,Don_gia,VAT(%)\n147,27/03/2026,2500422677,Decal dán 2.5x3,Cái,15000,500,8\n147,27/03/2026,2500422677,Decal dán 3.2x4,Cái,5000,710,8\n148,28/03/2026,CÔNG TY CỔ PHẦN SỰ KIỆN CƯỜNG AN,Nhãn dán 4x6,Cái,10000,600,8\n';
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'Mau_nhap_hang_loat.csv';
+  a.click();
+}
+
+function renderBatchTable() {
+  document.getElementById('batchCount').textContent = batchList.length;
+  document.getElementById('batchCountTitle').textContent = batchList.length;
+  const tb = document.getElementById('batchTableBody');
+  if (!batchList.length) {
+    tb.innerHTML = '<tr><td colspan="7" class="center" style="color:#64748b;">Chưa có hóa đơn nào trong danh sách hàng loạt.</td></tr>';
+    return;
+  }
+  tb.innerHTML = batchList.map((p, i) => {
+    const sum = (p.hang_hoa || []).reduce((acc, it) => acc + it.so_luong * it.don_gia, 0);
+    const tot = sum + Math.round(sum * (p.thue_vat || 0) / 100);
+    return `
+      <tr>
+        <td class="center">${i + 1}</td>
+        <td><b>${p.so_hoa_don || ''}</b></td>
+        <td>${p.ngay_hoa_don || ''}</td>
+        <td>${p.ten_cong_ty || ''} ${p._matched ? '<span class="badge badge-ok">Đã khớp ĐB</span>' : '<span class="badge badge-warn">Chưa có ĐB</span>'}</td>
+        <td class="center">${(p.hang_hoa || []).length}</td>
+        <td class="num"><b>${tot.toLocaleString('vi-VN')}</b></td>
+        <td class="center">
+          <button class="btn btn-secondary" style="padding:4px 8px; font-size:12px;" onclick="editBatchItem(${i})">Sửa</button>
+          <button class="btn btn-danger" onclick="batchList.splice(${i},1); renderBatchTable();">Xóa</button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function editBatchItem(i) {
+  loadPayloadToForm(batchList[i]);
+  batchList.splice(i, 1);
+  renderBatchTable();
+  switchTab('single');
+}
+
+function clearBatch() {
+  batchList = [];
+  renderBatchTable();
+}
+
+async function downloadExcel() {
+  const payload = collectPayload();
+  if (!payload.hang_hoa.length) return alert('Cần ít nhất 1 dòng hàng hóa.');
+  recordHistory(payload);
+  const st = document.getElementById('exportStatus');
+  st.className = 'status info';
+  st.textContent = 'Đang tạo file Excel...';
+  st.classList.remove('hidden');
+  try {
+    const res = await fetch('/api/export_excel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) throw new Error((await res.json()).error || 'Lỗi xuất Excel');
+    const blob = await res.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `Ho_so_HD_${payload.so_hoa_don || '000'}.xlsx`;
+    a.click();
+    st.className = 'status ok';
+    st.textContent = 'Đã tải xuống file Excel 2 sheet thành công!';
+  } catch (e) {
+    st.className = 'status err';
+    st.textContent = 'Lỗi: ' + e.message;
+  }
+}
+
+async function downloadBatchZip() {
+  if (!batchList.length) return alert('Danh sách hàng loạt đang trống.');
+  const st = document.getElementById('batchExportStatus');
+  st.className = 'status info';
+  st.textContent = `Đang đóng gói ${batchList.length} bộ hồ sơ thành file .zip...`;
+  st.classList.remove('hidden');
+  try {
+    const res = await fetch('/api/export_batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dossiers: batchList })
+    });
+    if (!res.ok) throw new Error((await res.json()).error || 'Lỗi xuất ZIP');
+    const blob = await res.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `Ho_so_Hang_Loat_${batchList.length}_HD.zip`;
+    a.click();
+    st.className = 'status ok';
+    st.textContent = `Đã tải xuống thành công file ZIP chứa ${batchList.length} bộ hồ sơ Excel!`;
+  } catch (e) {
+    st.className = 'status err';
+    st.textContent = 'Lỗi: ' + e.message;
+  }
+}
+
+function renderDossierHtml(p) {
+  const ddh = calcOrderDate(p.ngay_hoa_don, p.back_days ?? 3) || { d: '...', m: '...', y: '2026' };
+  const hdParts = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(p.ngay_hoa_don || '') || ['', '...', '...', '2026'];
+  let sum = 0;
+  const rows1 = (p.hang_hoa || []).map((it, i) => {
+    const tt = it.so_luong * it.don_gia;
+    sum += tt;
+    return `<tr><td class="center">${i+1}</td><td>${it.ten}</td><td class="center">${it.dvt}</td><td class="num">${it.so_luong.toLocaleString('vi-VN')}</td><td class="num">${it.don_gia.toLocaleString('vi-VN')}</td><td class="num">${tt.toLocaleString('vi-VN')}</td></tr>`;
+  }).join('');
+  const vat = Math.round(sum * (p.thue_vat || 0) / 100);
+  const tot = sum + vat;
+  const rows2 = (p.hang_hoa || []).map((it, i) =>
+    `<tr><td class="center">${i+1}</td><td>${it.ten}</td><td class="center">${it.dvt}</td><td class="num">${it.so_luong.toLocaleString('vi-VN')}</td></tr>`
+  ).join('');
+  const ngTxt = (p.dien_nguoi_giao_nhan && (p.nguoi_giao || p.chuc_vu_giao))
+    ? `Người giao hàng: ${p.nguoi_giao || '........................................'} &nbsp;&nbsp;&nbsp; Chức vụ: ${p.chuc_vu_giao || '........................'}`
+    : `Người giao hàng: ........................................ &nbsp;&nbsp;&nbsp; Chức vụ: ........................`;
+  const nnTxt = (p.dien_nguoi_giao_nhan && (p.nguoi_nhan || p.chuc_vu_nhan))
+    ? `Người nhận hàng: ${p.nguoi_nhan || '........................................'} &nbsp;&nbsp;&nbsp; Chức vụ: ${p.chuc_vu_nhan || '........................'}`
+    : `Người nhận hàng: ........................................ &nbsp;&nbsp;&nbsp; Chức vụ: ........................`;
+
+  return `
+    <div class="a4-page">
+      <div class="center bold" style="font-size:13pt;">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</div>
+      <div class="center bold" style="text-decoration:underline; margin-bottom:14px;">Độc lập - Tự do - Hạnh phúc</div>
+      <div class="center bold" style="font-size:15pt; margin:12px 0;">ĐƠN ĐẶT HÀNG</div>
+      <div style="border:1px solid #000; padding:8px; line-height:1.5;">
+        <b>Bên mua hàng: ${p.ten_cong_ty || ''}</b><br/>
+        ${(p.nguoi_dai_dien || p.chuc_vu) ? `Đại diện: ${p.nguoi_dai_dien || ''} &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Chức vụ: ${p.chuc_vu || ''}<br/>` : ''}
+        ${p.dia_chi ? `Địa chỉ: ${p.dia_chi}<br/>` : ''}
+        ${p.mst ? `Mã số thuế: ${p.mst}` : ''}
+      </div>
+      <div style="border:1px solid #000; border-top:none; padding:8px; line-height:1.5; margin-bottom:10px;">
+        <b>Kính gửi: CÔNG TY TNHH IN VẠN HẢI</b><br/>
+        Địa chỉ: Số 19A Ngách 87/5 Phú Đô, Phường Từ Liêm, Thành phố Hà Nội, Việt Nam<br/>
+        ${p.ten_cong_ty || ''} có nhu cầu đặt hàng in ấn tại Quý công ty theo yêu cầu. Nội dung đặt hàng như sau:
+      </div>
+      <table>
+        <thead><tr><th>STT</th><th>Tên hàng hóa</th><th>ĐVT</th><th>Số lượng</th><th>Đơn giá</th><th>Thành tiền</th></tr></thead>
+        <tbody>
+          ${rows1}
+          <tr><td colspan="5" class="center bold">TỔNG</td><td class="num bold">${sum.toLocaleString('vi-VN')}</td></tr>
+          <tr><td colspan="5" class="center bold">VAT (${p.thue_vat || 0}%)</td><td class="num bold">${vat.toLocaleString('vi-VN')}</td></tr>
+          <tr><td colspan="5" class="center bold">TỔNG CỘNG</td><td class="num bold">${tot.toLocaleString('vi-VN')}</td></tr>
+        </tbody>
+      </table>
+      <div style="margin-top:12px; line-height:1.6;">
+        Thời gian giao hàng: ${p.ngay_hoa_don || ''}<br/>
+        Địa điểm giao hàng: ${p.dia_diem_giao || 'CÔNG TY TNHH IN VẠN HẢI'}<br/>
+        Phương thức thanh toán:<br/>
+        - Thanh toán bằng hình thức chuyển khoản.<br/>
+        - Thời gian thanh toán do 2 bên thỏa thuận cho mỗi đơn hàng
+      </div>
+      <div style="margin-top:24px; display:flex; justify-content:flex-end;">
+        <div class="center" style="width:260px;">
+          <i>Hà Nội, ngày ${ddh.d} tháng ${ddh.m} năm ${ddh.y}</i><br/>
+          <b>ĐẠI DIỆN BÊN ĐẶT HÀNG</b>
+        </div>
+      </div>
+    </div>
+
+    <div class="a4-page">
+      <div class="bold" style="font-size:12pt;">CÔNG TY TNHH IN VẠN HẢI</div>
+      <div style="font-style:italic; margin-bottom:14px;">Địa chỉ: Số 19A Ngách 87/5 Phú Đô, Phường Từ Liêm, Thành phố Hà Nội, Việt Nam</div>
+      <div class="center bold" style="font-size:15pt; margin:14px 0;">BIÊN BẢN GIAO NHẬN HÀNG HÓA</div>
+      <div style="line-height:1.65;">
+        Hôm nay, ngày ${String(hdParts[1]).padStart(2,'0')} tháng ${String(hdParts[2]).padStart(2,'0')} năm ${hdParts[3]}, chúng tôi gồm có:<br/>
+        <b>Bên giao hàng (Bên A): CÔNG TY TNHH IN VẠN HẢI</b><br/>
+        Địa chỉ: Số 19A Ngách 87/5 Phú Đô, Phường Từ Liêm, Thành phố Hà Nội, Việt Nam<br/>
+        Mã số thuế: 0108977619<br/>
+        ${ngTxt}<br/>
+        <b>Bên nhận hàng (Bên B): ${p.ten_cong_ty || ''}</b><br/>
+        ${p.dia_chi ? `Địa chỉ: ${p.dia_chi}<br/>` : ''}
+        ${p.mst ? `Mã số thuế: ${p.mst}<br/>` : ''}
+        ${nnTxt}<br/>
+        Hai bên cùng nhau thống nhất xác nhận khối lượng hàng hóa mà Bên A giao cho bên B cụ thể như sau:
+      </div>
+      <table>
+        <thead><tr><th style="width:45px;">STT</th><th>Tên mặt hàng</th><th style="width:70px;">ĐVT</th><th style="width:100px;">Số lượng</th></tr></thead>
+        <tbody>${rows2}</tbody>
+      </table>
+      <div style="margin-top:12px; line-height:1.6;">
+        - Bên nhận đã kiểm tra và xác nhận hàng hóa được giao đầy đủ số lượng và đảm bảo chất lượng, kích thước, quy cách theo đúng như thỏa thuận.<br/>
+        - Biên bản được lập thành 02 bản có giá trị như nhau, mỗi bên giữ 01 bản.
+      </div>
+      <div style="margin-top:26px; display:flex; justify-content:space-around;">
+        <div class="center bold">ĐẠI DIỆN BÊN GIAO</div>
+        <div class="center bold">ĐẠI DIỆN BÊN NHẬN</div>
+      </div>
+    </div>
+  `;
+}
+
+function openPrintPreview(list) {
+  if (!list || !list.length) return alert('Chưa có hồ sơ để in.');
+  list.forEach(recordHistory);
+  document.getElementById('printTitle').textContent = `Bản xem trước A4 (${list.length} bộ hồ sơ = ${list.length * 2} trang)`;
+  document.getElementById('printPages').innerHTML = list.map(renderDossierHtml).join('');
+  document.getElementById('printOverlay').classList.remove('hidden');
+}
+
+function printBatchAll() {
+  if (!batchList.length) return alert('Danh sách hàng loạt đang trống.');
+  openPrintPreview(batchList);
+}
+
+function openSettings() {
+  document.getElementById('geminiKeyInput').value = localStorage.getItem(LS_KEY) || '';
+  document.getElementById('settingsModal').classList.remove('hidden');
+}
+function saveSettings() {
+  localStorage.setItem(LS_KEY, document.getElementById('geminiKeyInput').value.trim());
+  closeModal('settingsModal');
+  initApp();
+}
+function openCustomerModal() {
+  document.getElementById('custTableBody').innerHTML = customers.map((c, i) => `
+    <tr>
+      <td>${c.ten_cong_ty}</td><td>${c.mst || ''}</td><td>${c.nguoi_dai_dien || ''}</td>
+      <td><button class="btn btn-danger" onclick="deleteCustomer(${i})">Xóa</button></td>
+    </tr>
+  `).join('');
+  document.getElementById('customerModal').classList.remove('hidden');
+}
+function deleteCustomer(i) {
+  customers.splice(i, 1);
+  localStorage.setItem(LS_CUSTOMERS, JSON.stringify(customers));
+  renderCustomerSelect();
+  openCustomerModal();
+}
+function exportCustomersJson() {
+  const blob = new Blob([JSON.stringify(customers, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'danh_ba_khach_hang.json';
+  a.click();
+}
+function importCustomersJson(file) {
+  if (!file) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      const arr = JSON.parse(r.result);
+      if (Array.isArray(arr)) {
+        customers = arr;
+        localStorage.setItem(LS_CUSTOMERS, JSON.stringify(customers));
+        renderCustomerSelect();
+        openCustomerModal();
+      }
+    } catch (e) { alert('File JSON không hợp lệ'); }
+  };
+  r.readAsText(file);
+}
+function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+
+initApp();
+updateOrderDatePreview();
+addItemRow({ ten: 'Decal dán 2,5x3', dvt: 'Cái', so_luong: 15000, don_gia: 500 });
+addItemRow({ ten: 'Decal dán 3,2x4', dvt: 'Cái', so_luong: 5000, don_gia: 710 });
+</script>
+</body>
+</html>

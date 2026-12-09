@@ -281,6 +281,60 @@
     </div>
 
     <div class="card">
+      <h2><span>Tùy chọn áp dụng cho Hàng loạt (Ngày đặt hàng, Địa điểm, Người giao nhận)</span></h2>
+      <div class="grid">
+        <div>
+          <label>Lùi ngày Đơn đặt hàng so với ngày hóa đơn</label>
+          <div class="btn-group">
+            <button type="button" class="pill active" data-batch-days="3" onclick="setBatchBackDays(3, this)">3 ngày</button>
+            <button type="button" class="pill" data-batch-days="4" onclick="setBatchBackDays(4, this)">4 ngày</button>
+            <button type="button" class="pill" data-batch-days="5" onclick="setBatchBackDays(5, this)">5 ngày</button>
+            <input id="batch_back_days" type="number" value="3" min="0" style="width:75px;" />
+          </div>
+        </div>
+        <div>
+          <label>Địa điểm giao hàng (Đơn đặt hàng)</label>
+          <div class="btn-group" style="margin-bottom:6px;">
+            <button type="button" class="pill active" id="btnBatchAddrDefault" onclick="setBatchAddrMode('default')">Mặc định (In Vạn Hải)</button>
+            <button type="button" class="pill" id="btnBatchAddrCustom" onclick="setBatchAddrMode('custom')">Tùy chỉnh địa chỉ</button>
+          </div>
+          <div id="batchCustomAddrBox" class="hidden">
+            <input id="batch_dia_diem_giao" list="batchAddrSuggestions" placeholder="Nhập địa chỉ giao hàng..." />
+            <datalist id="batchAddrSuggestions"></datalist>
+            <div class="hint" id="batchAddrHint"></div>
+          </div>
+        </div>
+        <div class="full">
+          <label>Người giao hàng / Người nhận hàng (Biên bản giao nhận)</label>
+          <div class="btn-group" style="margin-bottom:8px;">
+            <button type="button" class="pill active" id="btnBatchPeopleBlank" onclick="setBatchPeopleMode(false)">Để trống (ký tay)</button>
+            <button type="button" class="pill" id="btnBatchPeopleFill" onclick="setBatchPeopleMode(true)">Điền sẵn tên (có gợi ý theo công ty)</button>
+          </div>
+          <div id="batchPeopleBox" class="grid hidden">
+            <div>
+              <label>Người giao hàng (Bên A - In Vạn Hải)</label>
+              <input id="batch_nguoi_giao" list="batchGiaoSuggestions" placeholder="Chọn hoặc nhập tên người giao..." onchange="autoFillBatchTitle('giao')" />
+              <datalist id="batchGiaoSuggestions"></datalist>
+            </div>
+            <div>
+              <label>Chức vụ (Bên A)</label>
+              <input id="batch_chuc_vu_giao" placeholder="VD: Nhân viên giao hàng" />
+            </div>
+            <div>
+              <label>Người nhận hàng (Bên B - Khách hàng)</label>
+              <input id="batch_nguoi_nhan" list="batchNhanSuggestions" placeholder="Chọn hoặc nhập tên người nhận..." onchange="autoFillBatchTitle('nhan')" />
+              <datalist id="batchNhanSuggestions"></datalist>
+            </div>
+            <div>
+              <label>Chức vụ (Bên B)</label>
+              <input id="batch_chuc_vu_nhan" placeholder="VD: Thủ kho / Kế toán" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
       <h2>
         <span>Danh sách Bộ hồ sơ chờ xuất (<span id="batchCountTitle">0</span> hóa đơn)</span>
         <button class="btn btn-danger" onclick="clearBatch()">Xóa toàn bộ danh sách</button>
@@ -368,6 +422,8 @@ let historyMap = {};
 let batchList = [];
 let addrMode = 'default';
 let fillPeople = false;
+let batchAddrMode = 'default';
+let batchFillPeople = false;
 let hasServerKey = false;
 
 function switchTab(tab) {
@@ -856,6 +912,7 @@ function downloadBatchSampleCsv() {
 function renderBatchTable() {
   document.getElementById('batchCount').textContent = batchList.length;
   document.getElementById('batchCountTitle').textContent = batchList.length;
+  refreshBatchSuggestions();
   const tb = document.getElementById('batchTableBody');
   if (!batchList.length) {
     tb.innerHTML = '<tr><td colspan="7" class="center" style="color:#64748b;">Chưa có hóa đơn nào trong danh sách hàng loạt.</td></tr>';
@@ -921,17 +978,113 @@ async function downloadExcel() {
   }
 }
 
+function setBatchBackDays(days, el) {
+  document.getElementById('batch_back_days').value = days;
+  document.querySelectorAll('[data-batch-days]').forEach(b => b.classList.remove('active'));
+  if (el) el.classList.add('active');
+}
+
+function setBatchAddrMode(mode) {
+  batchAddrMode = mode;
+  document.getElementById('btnBatchAddrDefault').classList.toggle('active', mode === 'default');
+  document.getElementById('btnBatchAddrCustom').classList.toggle('active', mode === 'custom');
+  document.getElementById('batchCustomAddrBox').classList.toggle('hidden', mode === 'default');
+}
+
+function setBatchPeopleMode(val) {
+  batchFillPeople = val;
+  document.getElementById('btnBatchPeopleBlank').classList.toggle('active', !val);
+  document.getElementById('btnBatchPeopleFill').classList.toggle('active', val);
+  document.getElementById('batchPeopleBox').classList.toggle('hidden', !val);
+  refreshBatchSuggestions();
+}
+
+function getBatchSuggestionPool() {
+  const keys = new Set();
+  batchList.forEach(p => {
+    if (p.mst) keys.add(p.mst.trim());
+    if (p.ten_cong_ty) keys.add(p.ten_cong_ty.trim().toLowerCase());
+  });
+  if (keys.size === 0) {
+    Object.keys(historyMap).forEach(k => keys.add(k));
+  }
+  const addrs = [];
+  const giaos = [];
+  const nhans = [];
+  const seenA = new Set(), seenG = new Set(), seenN = new Set();
+  keys.forEach(k => {
+    const h = historyMap[k];
+    if (!h) return;
+    (h.dia_diem_giao || []).forEach(a => { if (a && !seenA.has(a)) { seenA.add(a); addrs.push(a); } });
+    (h.nguoi_giao || []).forEach(g => { if (g && g.ten && !seenG.has(g.ten)) { seenG.add(g.ten); giaos.push(g); } });
+    (h.nguoi_nhan || []).forEach(n => { if (n && n.ten && !seenN.has(n.ten)) { seenN.add(n.ten); nhans.push(n); } });
+  });
+  return { addrs, giaos, nhans };
+}
+
+function refreshBatchSuggestions() {
+  const pool = getBatchSuggestionPool();
+  const fill = (id, arr, fn) => {
+    const dl = document.getElementById(id);
+    if (!dl) return;
+    dl.innerHTML = '';
+    arr.forEach(x => { const opt = document.createElement('option'); opt.value = fn(x); dl.appendChild(opt); });
+  };
+  fill('batchAddrSuggestions', pool.addrs, x => x);
+  fill('batchGiaoSuggestions', pool.giaos, x => x.ten);
+  fill('batchNhanSuggestions', pool.nhans, x => x.ten);
+  const hint = document.getElementById('batchAddrHint');
+  if (hint) hint.textContent = pool.addrs.length ? ('Gợi ý đã từng giao: ' + pool.addrs.join(' | ')) : '';
+}
+
+function autoFillBatchTitle(type) {
+  const pool = getBatchSuggestionPool();
+  if (type === 'giao') {
+    const v = document.getElementById('batch_nguoi_giao').value.trim();
+    const f = pool.giaos.find(x => x.ten === v);
+    if (f && f.chuc_vu) document.getElementById('batch_chuc_vu_giao').value = f.chuc_vu;
+  } else {
+    const v = document.getElementById('batch_nguoi_nhan').value.trim();
+    const f = pool.nhans.find(x => x.ten === v);
+    if (f && f.chuc_vu) document.getElementById('batch_chuc_vu_nhan').value = f.chuc_vu;
+  }
+}
+
+function getPreparedBatchList() {
+  const backDays = parseInt(document.getElementById('batch_back_days').value || '3', 10);
+  const diaDiem = batchAddrMode === 'default'
+    ? 'CÔNG TY TNHH IN VẠN HẢI'
+    : (document.getElementById('batch_dia_diem_giao').value.trim() || 'CÔNG TY TNHH IN VẠN HẢI');
+  const ng = document.getElementById('batch_nguoi_giao').value.trim();
+  const cvg = document.getElementById('batch_chuc_vu_giao').value.trim();
+  const nn = document.getElementById('batch_nguoi_nhan').value.trim();
+  const cvn = document.getElementById('batch_chuc_vu_nhan').value.trim();
+
+  return batchList.map(item => ({
+    ...item,
+    back_days: backDays,
+    dia_diem_giao: diaDiem,
+    dien_nguoi_giao_nhan: batchFillPeople,
+    nguoi_giao: batchFillPeople ? ng : '',
+    chuc_vu_giao: batchFillPeople ? cvg : '',
+    nguoi_nhan: batchFillPeople ? nn : '',
+    chuc_vu_nhan: batchFillPeople ? cvn : '',
+  }));
+}
+
 async function downloadBatchZip() {
   if (!batchList.length) return alert('Danh sách hàng loạt đang trống.');
+  const prepared = getPreparedBatchList();
+  prepared.forEach(recordHistory);
   const st = document.getElementById('batchExportStatus');
   st.className = 'status info';
-  st.textContent = `Đang đóng gói ${batchList.length} bộ hồ sơ thành file .zip...`;
+  st.textContent = `Đang đóng gói ${prepared.length} bộ hồ sơ thành file .zip...`;
   st.classList.remove('hidden');
   try {
     const res = await fetch('/api/export_batch', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ dossiers: batchList })
+      body: JSON.stringify({ dossiers: prepared })
     });
     if (!res.ok) throw new Error((await res.json()).error || 'Lỗi xuất ZIP');
     const blob = await res.blob();
@@ -1050,7 +1203,7 @@ function openPrintPreview(list) {
 
 function printBatchAll() {
   if (!batchList.length) return alert('Danh sách hàng loạt đang trống.');
-  openPrintPreview(batchList);
+  openPrintPreview(getPreparedBatchList());
 }
 
 function openSettings() {

@@ -133,12 +133,37 @@
         <label>Địa chỉ (Bên xuất)</label>
         <input id="seller_dia_chi" />
       </div>
+      <div>
+        <label>Người đại diện (Bên xuất)</label>
+        <input id="seller_dai_dien" placeholder="VD: ĐỖ TẤT THÀNH" />
+      </div>
+      <div>
+        <label>Chức vụ (Bên xuất)</label>
+        <input id="seller_chuc_vu" placeholder="VD: Giám đốc" />
+      </div>
+      <div>
+        <label>Số điện thoại (Bên xuất)</label>
+        <input id="seller_sdt" placeholder="VD: 0937203446" />
+      </div>
+      <div>
+        <label>Số tài khoản ngân hàng (Bên xuất)</label>
+        <input id="seller_stk" placeholder="VD: 2170576740" />
+      </div>
+      <div>
+        <label>Tên ngân hàng (Bên xuất)</label>
+        <input id="seller_ngan_hang" placeholder="VD: Ngân hàng TMCP Đầu tư và Phát triển Việt Nam (BIDV)" />
+      </div>
+      <div>
+        <label>Chi nhánh ngân hàng (Bên xuất)</label>
+        <input id="seller_chi_nhanh" placeholder="VD: CN Từ Liêm" />
+      </div>
     </div>
   </div>
 
   <div class="tabs">
     <button class="tab-btn active" id="tabSingle" onclick="switchTab('single')">1. Xuất từng Hóa đơn</button>
     <button class="tab-btn" id="tabBatch" onclick="switchTab('batch')">2. Xuất Hàng Loạt (<span id="batchCount">0</span> hồ sơ)</button>
+    <button class="tab-btn" id="tabDoc" onclick="switchTab('doc')">3. Hệ thống sửa đổi văn bản</button>
   </div>
 
   <!-- ================= TAB 1: SINGLE ================= -->
@@ -190,6 +215,18 @@
         <div>
           <label>Số điện thoại (tùy chọn)</label>
           <input id="sdt" placeholder="Có thể xóa trống..." />
+        </div>
+        <div>
+          <label>Số tài khoản ngân hàng (Khách hàng)</label>
+          <input id="so_tai_khoan" placeholder="Có thể xóa trống..." />
+        </div>
+        <div>
+          <label>Tên ngân hàng (Khách hàng)</label>
+          <input id="ten_ngan_hang" placeholder="VD: Vietcombank / BIDV..." />
+        </div>
+        <div>
+          <label>Chi nhánh ngân hàng (Khách hàng)</label>
+          <input id="chi_nhanh" placeholder="VD: CN Vĩnh Phúc" />
         </div>
         <div>
           <label>Số hóa đơn</label>
@@ -413,6 +450,77 @@
       <div id="batchExportStatus" class="status hidden"></div>
     </div>
   </div>
+
+  <!-- ================= TAB 3: HE THONG SUA DOI VAN BAN ================= -->
+  <div id="paneDoc" class="hidden">
+    <div class="card">
+      <h2>
+        <span>Bước 1: Khai báo Bộ mẫu văn bản (VD: Hồ sơ nghiệm thu gồm Phiếu yêu cầu + Biên bản nghiệm thu)</span>
+        <div class="btn-group">
+          <button class="btn btn-secondary" style="padding:5px 10px; font-size:12px;" onclick="saveDocKit()">+ Lưu Bộ mẫu này</button>
+          <button class="btn btn-danger" onclick="clearDocKit()">Làm mới bộ mẫu</button>
+        </div>
+      </h2>
+      <div class="grid">
+        <div>
+          <label>Chọn Bộ mẫu đã lưu (nếu có)</label>
+          <select id="docKitSelect" onchange="loadSavedDocKit()"></select>
+        </div>
+        <div>
+          <label>Tên bộ mẫu hồ sơ</label>
+          <input id="docKitName" value="Bộ hồ sơ nghiệm thu chất lượng" />
+        </div>
+        <div>
+          <label>Bộ mẫu gồm bao nhiêu loại văn bản?</label>
+          <input id="docExpectedCount" type="number" min="1" value="2" />
+        </div>
+        <div>
+          <label>Tải lên các file mẫu (`.docx`, `.xlsx`, hoặc Ảnh/PDF để AI dựng mẫu)</label>
+          <input type="file" id="docTemplateFiles" accept=".docx,.xlsx,image/*,application/pdf" multiple onchange="handleDocTemplatesUpload(this.files)" />
+        </div>
+      </div>
+      <div id="docAnalyzeStatus" class="status hidden"></div>
+      <div id="docTemplatesContainer" style="margin-top:12px;"></div>
+    </div>
+
+    <div class="card">
+      <h2>
+        <span>Bước 2: Nạp dữ liệu biến đổi (Chiều 1: tải Excel mẫu | Chiều 2: up Excel/Ảnh/PDF hoặc dán bảng)</span>
+        <button class="btn btn-secondary" style="padding:5px 10px; font-size:12px;" onclick="downloadDocSampleExcel()">Tải file Excel mẫu theo biến đã chọn</button>
+      </h2>
+      <div class="grid">
+        <div class="full">
+          <label>Tải lên file dữ liệu (`.xlsx`, hoặc Ảnh / PDF bảng dữ liệu)</label>
+          <input type="file" id="docDataFile" accept=".xlsx,image/*,application/pdf" onchange="handleDocDataUpload(this.files[0])" style="max-width:420px;" />
+        </div>
+        <div class="full">
+          <label>Hoặc dán bảng dữ liệu từ Excel vào đây (dòng đầu là tên cột, ngăn cách bằng Tab hoặc `|`):</label>
+          <textarea id="docDataText" rows="4" placeholder="so_phieu&#9;ngay_nghiem_thu&#9;hang_muc&#10;01/NT&#9;11/12/2026&#9;In nhãn dán 3,2x4cm&#10;02/NT&#9;12/12/2026&#9;In thẻ tag giấy"></textarea>
+          <div style="margin-top:8px;">
+            <button class="btn btn-accent" onclick="parseDocDataText()">Đọc bảng dữ liệu vừa dán</button>
+          </div>
+        </div>
+      </div>
+      <div id="docDataStatus" class="status hidden"></div>
+
+      <div id="docMappingBox" class="hidden" style="margin-top:12px;">
+        <h3 style="margin:0 0 8px 0; font-size:14px; color:var(--primary);">Ghép cột dữ liệu (hoặc thông tin Bên A / Bên B) vào từng biến trên văn bản:</h3>
+        <table>
+          <thead><tr><th>Biến trên văn bản</th><th>Lấy giá trị từ nguồn nào</th><th>Hoặc nhập giá trị cố định chung</th></tr></thead>
+          <tbody id="docMappingBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span>Bước 3: Xuất hàng loạt Bộ hồ sơ văn bản (<span id="docRowCount">0</span> bộ)</span></h2>
+      <div style="display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap;">
+        <button class="btn btn-secondary" onclick="previewDocHtmlBatch()">Xem trước & In PDF (nếu có mẫu HTML)</button>
+        <button class="btn btn-primary" onclick="generateDocBatchZip()">Xuất toàn bộ Bộ hồ sơ (.zip chia thư mục)</button>
+      </div>
+      <div id="docExportStatus" class="status hidden"></div>
+    </div>
+  </div>
 </div>
 
 <!-- MODAL ADMIN: NHAT KY & TAI KHOAN -->
@@ -578,8 +686,10 @@ function doLogout() {
 function switchTab(tab) {
   document.getElementById('tabSingle').classList.toggle('active', tab === 'single');
   document.getElementById('tabBatch').classList.toggle('active', tab === 'batch');
+  document.getElementById('tabDoc').classList.toggle('active', tab === 'doc');
   document.getElementById('paneSingle').classList.toggle('hidden', tab !== 'single');
   document.getElementById('paneBatch').classList.toggle('hidden', tab !== 'batch');
+  document.getElementById('paneDoc').classList.toggle('hidden', tab !== 'doc');
 }
 
 async function initApp() {
@@ -617,6 +727,7 @@ async function initApp() {
   customers = merged;
   historyMap = JSON.parse(localStorage.getItem(LS_HISTORY) || '{}');
   renderCustomerSelect();
+  renderDocKitSelect();
   if (customers.length > 0 && !document.getElementById('ten_cong_ty').value) {
     document.getElementById('customerSelect').value = '0';
     onSelectCustomer();
@@ -648,6 +759,12 @@ function onSelectSeller() {
   document.getElementById('seller_ten').value = s.ten_cong_ty || '';
   document.getElementById('seller_mst').value = s.mst || '';
   document.getElementById('seller_dia_chi').value = s.dia_chi || '';
+  document.getElementById('seller_dai_dien').value = s.nguoi_dai_dien || '';
+  document.getElementById('seller_chuc_vu').value = s.chuc_vu || '';
+  document.getElementById('seller_sdt').value = s.sdt || '';
+  document.getElementById('seller_stk').value = s.so_tai_khoan || '';
+  document.getElementById('seller_ngan_hang').value = s.ten_ngan_hang || '';
+  document.getElementById('seller_chi_nhanh').value = s.chi_nhanh || '';
   syncSellerLabels();
 }
 
@@ -656,6 +773,12 @@ function getCurrentSeller() {
     ten_cong_ty: document.getElementById('seller_ten').value.trim(),
     mst: document.getElementById('seller_mst').value.trim(),
     dia_chi: document.getElementById('seller_dia_chi').value.trim(),
+    nguoi_dai_dien: document.getElementById('seller_dai_dien').value.trim(),
+    chuc_vu: document.getElementById('seller_chuc_vu').value.trim(),
+    sdt: document.getElementById('seller_sdt').value.trim(),
+    so_tai_khoan: document.getElementById('seller_stk').value.trim(),
+    ten_ngan_hang: document.getElementById('seller_ngan_hang').value.trim(),
+    chi_nhanh: document.getElementById('seller_chi_nhanh').value.trim(),
   };
 }
 
@@ -738,6 +861,9 @@ function applyCustomerObj(c) {
   document.getElementById('nguoi_dai_dien').value = c.nguoi_dai_dien || '';
   document.getElementById('chuc_vu').value = c.chuc_vu || '';
   document.getElementById('sdt').value = c.sdt || '';
+  document.getElementById('so_tai_khoan').value = c.so_tai_khoan || '';
+  document.getElementById('ten_ngan_hang').value = c.ten_ngan_hang || '';
+  document.getElementById('chi_nhanh').value = c.chi_nhanh || '';
   refreshSuggestions();
 }
 
@@ -762,6 +888,9 @@ function saveCurrentCustomer() {
     nguoi_dai_dien: document.getElementById('nguoi_dai_dien').value.trim(),
     chuc_vu: document.getElementById('chuc_vu').value.trim(),
     sdt: document.getElementById('sdt').value.trim(),
+    so_tai_khoan: document.getElementById('so_tai_khoan').value.trim(),
+    ten_ngan_hang: document.getElementById('ten_ngan_hang').value.trim(),
+    chi_nhanh: document.getElementById('chi_nhanh').value.trim(),
   };
   if (!obj.ten_cong_ty) return alert('Vui lòng nhập Tên công ty trước khi lưu.');
   const idx = customers.findIndex(x => (obj.mst && x.mst === obj.mst) || x.ten_cong_ty.toLowerCase() === obj.ten_cong_ty.toLowerCase());
@@ -1573,6 +1702,378 @@ function importCustomersJson(file) {
   r.readAsText(file);
 }
 function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+
+// ================= TAB 3: HE THONG SUA DOI VAN BAN =================
+const LS_DOC_KITS = 'vh_doc_kits_v1';
+let docTemplates = []; // { name, doc_type, file_base64, html_template, vars: [{var_name, original_text, label, enabled}] }
+let docDataHeaders = [];
+let docDataRows = [];
+
+function getSavedDocKits() {
+  try { return JSON.parse(localStorage.getItem(LS_DOC_KITS) || '[]'); } catch (e) { return []; }
+}
+
+function renderDocKitSelect() {
+  const sel = document.getElementById('docKitSelect');
+  if (!sel) return;
+  const kits = getSavedDocKits();
+  sel.innerHTML = '<option value="">-- Tạo bộ mẫu mới (hoặc chọn bộ đã lưu) --</option>';
+  kits.forEach((k, i) => {
+    const opt = document.createElement('option');
+    opt.value = i;
+    opt.textContent = `${k.name} (${(k.templates || []).length} văn bản)`;
+    sel.appendChild(opt);
+  });
+}
+
+function saveDocKit() {
+  const name = document.getElementById('docKitName').value.trim() || 'Bộ mẫu chưa đặt tên';
+  if (!docTemplates.length) return alert('Chưa có văn bản mẫu nào để lưu.');
+  const kits = getSavedDocKits();
+  const idx = kits.findIndex(k => k.name.toLowerCase() === name.toLowerCase());
+  const kitObj = { name, expectedCount: Number(document.getElementById('docExpectedCount').value || docTemplates.length), templates: docTemplates };
+  if (idx >= 0) kits[idx] = kitObj;
+  else kits.push(kitObj);
+  try {
+    localStorage.setItem(LS_DOC_KITS, JSON.stringify(kits));
+    renderDocKitSelect();
+    alert(`Đã lưu bộ mẫu "${name}"!`);
+  } catch (e) {
+    alert('Bộ mẫu hơi nặng nên trình duyệt không lưu hết được cache, anh vẫn xuất file bình thường ở phiên hiện tại nhé!');
+  }
+}
+
+function loadSavedDocKit() {
+  const idx = document.getElementById('docKitSelect').value;
+  if (idx === '') return;
+  const kits = getSavedDocKits();
+  const k = kits[Number(idx)];
+  if (!k) return;
+  document.getElementById('docKitName').value = k.name;
+  document.getElementById('docExpectedCount').value = k.expectedCount || k.templates.length;
+  docTemplates = k.templates || [];
+  renderDocTemplatesUI();
+  renderDocMappingUI();
+}
+
+function clearDocKit() {
+  docTemplates = [];
+  docDataHeaders = [];
+  docDataRows = [];
+  renderDocTemplatesUI();
+  renderDocMappingUI();
+}
+
+async function handleDocTemplatesUpload(fileList) {
+  const files = Array.from(fileList || []);
+  if (!files.length) return;
+  const st = document.getElementById('docAnalyzeStatus');
+  st.className = 'status info';
+  st.classList.remove('hidden');
+
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i];
+    st.textContent = `Đang phân tích văn bản mẫu ${i + 1}/${files.length}: "${f.name}"...`;
+    try {
+      const b64 = await readFileAsBase64(f);
+      const res = await fetch('/api/doc/analyze', {
+        method: 'POST',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          file_name: f.name,
+          file_base64: b64,
+          mime_type: f.type || '',
+          api_key: localStorage.getItem(LS_KEY) || '',
+        })
+      });
+      if (res.status === 401) { doLogout(); return; }
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Lỗi phân tích mẫu');
+
+      const vars = [];
+      const seen = new Set();
+      (data.detected_vars || []).forEach(v => {
+        if (!seen.has(v)) {
+          seen.add(v);
+          vars.push({ var_name: v, original_text: `{{${v}}}`, label: `Biến {{${v}}}`, enabled: true });
+        }
+      });
+      (data.suggestions || []).forEach(s => {
+        const vn = (s.var_name || '').trim();
+        if (vn && !seen.has(vn)) {
+          seen.add(vn);
+          vars.push({ var_name: vn, original_text: s.original_text || '', label: s.label || vn, enabled: true });
+        }
+      });
+
+      docTemplates.push({
+        name: f.name,
+        doc_type: data.doc_type,
+        file_base64: data.doc_type === 'html' ? '' : b64,
+        html_template: data.html_template || '',
+        vars,
+      });
+    } catch (e) {
+      st.className = 'status err';
+      st.textContent = `Lỗi đọc "${f.name}": ${e.message}`;
+      return;
+    }
+  }
+  const exp = Number(document.getElementById('docExpectedCount').value || 1);
+  st.className = 'status ok';
+  st.textContent = `Đã nhận diện ${docTemplates.length}/${exp} văn bản mẫu. Anh kiểm tra/tick chọn các mục thay đổi bên dưới rồi chuyển sang Bước 2.`;
+  renderDocTemplatesUI();
+  renderDocMappingUI();
+}
+
+function renderDocTemplatesUI() {
+  const box = document.getElementById('docTemplatesContainer');
+  if (!docTemplates.length) { box.innerHTML = ''; return; }
+  box.innerHTML = docTemplates.map((tpl, ti) => `
+    <div style="border:1px solid var(--border); border-radius:8px; padding:12px; margin-bottom:10px; background:#f8fafc;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <b>Mẫu ${ti + 1}: ${tpl.name} (${tpl.doc_type.toUpperCase()})</b>
+        <div class="btn-group">
+          <button class="btn btn-secondary" style="padding:4px 10px; font-size:12px;" onclick="addManualDocVar(${ti})">+ Thêm mục thay đổi</button>
+          <button class="btn btn-danger" onclick="docTemplates.splice(${ti},1); renderDocTemplatesUI(); renderDocMappingUI();">Xóa mẫu</button>
+        </div>
+      </div>
+      <table>
+        <thead><tr><th style="width:45px;">Chọn</th><th>Tên biến</th><th>Chuỗi gốc cần thay trên mẫu</th><th>Mô tả</th><th style="width:55px;"></th></tr></thead>
+        <tbody>
+          ${tpl.vars.length ? tpl.vars.map((v, vi) => `
+            <tr>
+              <td class="center"><input type="checkbox" style="width:auto;" ${v.enabled ? 'checked' : ''} onchange="docTemplates[${ti}].vars[${vi}].enabled=this.checked; renderDocMappingUI();" /></td>
+              <td><input value="${v.var_name}" onchange="docTemplates[${ti}].vars[${vi}].var_name=this.value.trim(); renderDocMappingUI();" /></td>
+              <td><input value="${(v.original_text || '').replace(/"/g, '&quot;')}" onchange="docTemplates[${ti}].vars[${vi}].original_text=this.value;" /></td>
+              <td><input value="${(v.label || '').replace(/"/g, '&quot;')}" onchange="docTemplates[${ti}].vars[${vi}].label=this.value;" /></td>
+              <td class="center"><button class="btn btn-danger" onclick="docTemplates[${ti}].vars.splice(${vi},1); renderDocTemplatesUI(); renderDocMappingUI();">Xóa</button></td>
+            </tr>
+          `).join('') : '<tr><td colspan="5" class="center">Chưa có biến nào, bấm "+ Thêm mục thay đổi" để tự thêm.</td></tr>'}
+        </tbody>
+      </table>
+    </div>
+  `).join('');
+}
+
+function addManualDocVar(ti) {
+  docTemplates[ti].vars.push({ var_name: `bien_${docTemplates[ti].vars.length + 1}`, original_text: '', label: 'Mục thay đổi mới', enabled: true });
+  renderDocTemplatesUI();
+  renderDocMappingUI();
+}
+
+function getAllActiveDocVars() {
+  const vars = [];
+  const seen = new Set();
+  docTemplates.forEach(t => {
+    (t.vars || []).forEach(v => {
+      if (v.enabled && v.var_name && !seen.has(v.var_name)) {
+        seen.add(v.var_name);
+        vars.push(v);
+      }
+    });
+  });
+  return vars;
+}
+
+async function downloadDocSampleExcel() {
+  const vars = getAllActiveDocVars().map(v => v.var_name);
+  if (!vars.length) return alert('Chưa có biến nào được chọn ở Bước 1.');
+  const res = await fetch('/api/doc/download_sample_excel', {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ variables: vars })
+  });
+  if (!res.ok) return alert('Lỗi tải file Excel mẫu');
+  const blob = await res.blob();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'Mau_Du_Lieu_Van_Ban.xlsx';
+  a.click();
+}
+
+async function handleDocDataUpload(file) {
+  if (!file) return;
+  const st = document.getElementById('docDataStatus');
+  st.className = 'status info';
+  st.textContent = `Đang đọc dữ liệu từ "${file.name}"...`;
+  st.classList.remove('hidden');
+  try {
+    const b64 = await readFileAsBase64(file);
+    const res = await fetch('/api/doc/parse_data', {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        file_name: file.name,
+        file_base64: b64,
+        mime_type: file.type || '',
+        api_key: localStorage.getItem(LS_KEY) || '',
+      })
+    });
+    if (res.status === 401) { doLogout(); return; }
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Lỗi đọc dữ liệu');
+    docDataHeaders = data.headers || [];
+    docDataRows = data.rows || [];
+    st.className = 'status ok';
+    st.textContent = `Đã đọc được ${docDataRows.length} bộ dữ liệu (${docDataHeaders.length} cột). Hãy kiểm tra bảng ghép cột bên dưới.`;
+    renderDocMappingUI();
+  } catch (e) {
+    st.className = 'status err';
+    st.textContent = 'Lỗi: ' + e.message;
+  }
+}
+
+function parseDocDataText() {
+  const raw = document.getElementById('docDataText').value.trim();
+  if (!raw) return alert('Hãy dán bảng dữ liệu vào ô.');
+  const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  if (lines.length < 2) return alert('Cần ít nhất 1 dòng tiêu đề cột và 1 dòng dữ liệu.');
+  const splitLine = l => l.includes('\t') ? l.split('\t') : l.split('|');
+  docDataHeaders = splitLine(lines[0]).map(x => x.trim());
+  docDataRows = lines.slice(1).map(l => {
+    const cols = splitLine(l);
+    const obj = {};
+    docDataHeaders.forEach((h, i) => { obj[h] = (cols[i] || '').trim(); });
+    return obj;
+  });
+  const st = document.getElementById('docDataStatus');
+  st.className = 'status ok';
+  st.textContent = `Đã đọc ${docDataRows.length} bộ dữ liệu từ bảng vừa dán!`;
+  st.classList.remove('hidden');
+  renderDocMappingUI();
+}
+
+function getProfileQuickPresets() {
+  const s = getCurrentSeller();
+  const c = collectPayload();
+  return [
+    { key: '__seller_ten', label: `[Bên xuất] Tên công ty: ${s.ten_cong_ty}`, val: s.ten_cong_ty },
+    { key: '__seller_mst', label: `[Bên xuất] MST: ${s.mst}`, val: s.mst },
+    { key: '__seller_dc', label: `[Bên xuất] Địa chỉ: ${s.dia_chi}`, val: s.dia_chi },
+    { key: '__seller_dd', label: `[Bên xuất] Người đại diện: ${s.nguoi_dai_dien}`, val: s.nguoi_dai_dien },
+    { key: '__seller_cv', label: `[Bên xuất] Chức vụ: ${s.chuc_vu}`, val: s.chuc_vu },
+    { key: '__seller_sdt', label: `[Bên xuất] SĐT: ${s.sdt}`, val: s.sdt },
+    { key: '__seller_stk', label: `[Bên xuất] Số TK: ${s.so_tai_khoan}`, val: s.so_tai_khoan },
+    { key: '__seller_nh', label: `[Bên xuất] Ngân hàng: ${s.ten_ngan_hang}`, val: s.ten_ngan_hang },
+    { key: '__seller_cn', label: `[Bên xuất] Chi nhánh: ${s.chi_nhanh}`, val: s.chi_nhanh },
+    { key: '__cust_ten', label: `[Khách hàng] Tên công ty: ${c.ten_cong_ty}`, val: c.ten_cong_ty },
+    { key: '__cust_mst', label: `[Khách hàng] MST: ${c.mst}`, val: c.mst },
+    { key: '__cust_dc', label: `[Khách hàng] Địa chỉ: ${c.dia_chi}`, val: c.dia_chi },
+    { key: '__cust_dd', label: `[Khách hàng] Người đại diện: ${c.nguoi_dai_dien}`, val: c.nguoi_dai_dien },
+    { key: '__cust_cv', label: `[Khách hàng] Chức vụ: ${c.chuc_vu}`, val: c.chuc_vu },
+    { key: '__cust_sdt', label: `[Khách hàng] SĐT: ${c.sdt}`, val: c.sdt },
+    { key: '__cust_stk', label: `[Khách hàng] Số TK: ${c.so_tai_khoan}`, val: c.so_tai_khoan },
+    { key: '__cust_nh', label: `[Khách hàng] Ngân hàng: ${c.ten_ngan_hang}`, val: c.ten_ngan_hang },
+    { key: '__cust_cn', label: `[Khách hàng] Chi nhánh: ${c.chi_nhanh}`, val: c.chi_nhanh },
+  ];
+}
+
+function renderDocMappingUI() {
+  const vars = getAllActiveDocVars();
+  const box = document.getElementById('docMappingBox');
+  document.getElementById('docRowCount').textContent = docDataRows.length || (vars.length ? 1 : 0);
+  if (!vars.length) { box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  const presets = getProfileQuickPresets();
+  const tb = document.getElementById('docMappingBody');
+  tb.innerHTML = vars.map(v => {
+    const autoCol = docDataHeaders.find(h => h.toLowerCase() === v.var_name.toLowerCase()) || '';
+    const colOpts = docDataHeaders.map(h => `<option value="col:${h}" ${autoCol === h ? 'selected' : ''}>Cột dữ liệu: ${h}</option>`).join('');
+    const preOpts = presets.map(pr => `<option value="pre:${pr.key}">${pr.label}</option>`).join('');
+    return `
+      <tr>
+        <td><b>${v.var_name}</b><br/><span class="hint">${v.label || ''}</span></td>
+        <td>
+          <select class="doc-map-sel" data-var="${v.var_name}">
+            <option value="">-- Nhập cố định bên phải --</option>
+            ${colOpts}
+            ${preOpts}
+          </select>
+        </td>
+        <td><input class="doc-map-fixed" data-var="${v.var_name}" placeholder="Giá trị cố định (nếu không ghép cột)..." /></td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function buildDocMappedRows() {
+  const presets = getProfileQuickPresets();
+  const selects = document.querySelectorAll('.doc-map-sel');
+  const fixedInputs = document.querySelectorAll('.doc-map-fixed');
+  const fixedMap = {};
+  fixedInputs.forEach(inp => { fixedMap[inp.dataset.var] = inp.value; });
+
+  const sourceRows = docDataRows.length ? docDataRows : [{}];
+  return sourceRows.map(r => {
+    const out = {};
+    selects.forEach(sel => {
+      const vname = sel.dataset.var;
+      const choice = sel.value;
+      if (choice.startsWith('col:')) {
+        out[vname] = r[choice.slice(4)] ?? '';
+      } else if (choice.startsWith('pre:')) {
+        const pr = presets.find(x => x.key === choice.slice(4));
+        out[vname] = pr ? (pr.val || '') : '';
+      } else {
+        out[vname] = fixedMap[vname] ?? '';
+      }
+    });
+    return out;
+  });
+}
+
+async function generateDocBatchZip() {
+  if (!docTemplates.length) return alert('Chưa có văn bản mẫu nào ở Bước 1.');
+  const rows = buildDocMappedRows();
+  const payloadTemplates = docTemplates.map(t => ({
+    name: t.name,
+    doc_type: t.doc_type,
+    file_base64: t.file_base64,
+    html_template: t.html_template,
+    replacements: (t.vars || []).filter(v => v.enabled && v.original_text && !v.original_text.startsWith('{{')),
+  }));
+  const st = document.getElementById('docExportStatus');
+  st.className = 'status info';
+  st.textContent = `Đang tạo ${rows.length} bộ hồ sơ văn bản...`;
+  st.classList.remove('hidden');
+  try {
+    const res = await fetch('/api/doc/generate_batch', {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ templates: payloadTemplates, rows })
+    });
+    if (res.status === 401) { doLogout(); return; }
+    if (!res.ok) throw new Error((await res.json()).error || 'Lỗi xuất bộ văn bản');
+    const blob = await res.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'Ho_so_Van_Ban_Hang_Loat.zip';
+    a.click();
+    st.className = 'status ok';
+    st.textContent = `Đã xuất thành công file ZIP gồm ${rows.length} bộ hồ sơ!`;
+  } catch (e) {
+    st.className = 'status err';
+    st.textContent = 'Lỗi: ' + e.message;
+  }
+}
+
+function previewDocHtmlBatch() {
+  const htmlTpls = docTemplates.filter(t => t.doc_type === 'html' && t.html_template);
+  if (!htmlTpls.length) return alert('Tính năng xem trước PDF áp dụng cho mẫu dựng từ Ảnh/PDF (còn file Word/Excel anh bấm "Xuất toàn bộ Bộ hồ sơ (.zip)" để giữ nguyên 100% form gốc).');
+  const rows = buildDocMappedRows();
+  const pages = [];
+  rows.forEach(row => {
+    htmlTpls.forEach(tpl => {
+      let h = tpl.html_template;
+      Object.keys(row).forEach(k => { h = h.replaceAll(`{{${k}}}`, row[k] ?? ''); });
+      pages.push(`<div class="a4-page">${h}</div>`);
+    });
+  });
+  document.getElementById('printTitle').textContent = `Xem trước Bộ văn bản (${rows.length} bộ)`;
+  document.getElementById('printPages').innerHTML = pages.join('');
+  document.getElementById('printOverlay').classList.remove('hidden');
+}
 
 updateOrderDatePreview();
 addItemRow({ ten: 'Decal dán 2,5x3', dvt: 'Cái', so_luong: 15000, don_gia: 500 });

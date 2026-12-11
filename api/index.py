@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
 import openpyxl
+from docx import Document
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
@@ -674,5 +675,388 @@ async def parse_batch(request: Request):
         orders = parse_xlsx_orders(b64)
         add_log(user, "Nhập Excel hàng loạt", f"{len(orders)} hóa đơn")
         return {"orders": orders}
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+# =========================================================
+# HE THONG SUA DOI VAN BAN (DOCUMENT TEMPLATE MAIL-MERGE)
+# =========================================================
+
+def call_gemini_json_generic(parts, api_key):
+    body = {
+        "contents": [{"parts": parts}],
+        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1},
+    }
+    res_json = None
+    last_err = None
+    for model_name in GEMINI_FALLBACK_MODELS:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=50) as resp:
+                res_json = json.loads(resp.read().decode("utf-8"))
+                break
+        except urllib.error.HTTPError as e:
+            err_body = e.read().decode("utf-8", errors="ignore")
+            last_err = f"Gemini API lỗi ({e.code}): {err_body[:300]}"
+            if e.code == 404:
+                continue
+            raise RuntimeError(last_err)
+    if res_json is None:
+        raise RuntimeError(last_err or "Không gọi được Gemini API.")
+    candidates = res_json.get("candidates", [])
+    if not candidates:
+        raise RuntimeError("Gemini không trả về kết quả.")
+    text = "".join(p.get("text", "") for p in candidates[0].get("content", {}).get("parts", [])).strip()
+    return json.loads(text)
+
+
+def extract_docx_text(raw_bytes):
+    doc = Document(io.BytesIO(raw_bytes))
+    lines = []
+    for p in doc.paragraphs:
+        if p.text.strip():
+            lines.append(p.text)
+    for t in doc.tables:
+        for row in t.rows:
+            row_txt = " | ".join(clean_str(c.text) for c in row.cells)
+            if row_txt.strip(" |"):
+                lines.append(row_txt)
+    return "\n".join(lines)
+
+
+def extract_xlsx_text(raw_bytes):
+    wb = openpyxl.load_workbook(io.BytesIO(raw_bytes), data_only=False)
+    lines = []
+    for name in wb.sheetnames:
+        ws = wb[name]
+        lines.append(f"[Sheet: {name}]")
+        for r in range(1, ws.max_row + 1):
+            vals = [clean_str(ws.cell(r, c).value) for c in range(1, ws.max_column + 1)]
+            if any(vals):
+                lines.append(" | ".join(v for v in vals if v))
+    return "\n".join(lines)
+
+
+def suggest_vars_from_text(text_content, api_key):
+    if not api_key:
+        return []
+    prompt = f"""Bạn là chuyên gia chuẩn hóa biểu mẫu văn bản hành chính / hồ sơ nghiệm thu Việt Nam.
+Hãy đọc nội dung văn bản mẫu dưới đây và liệt kê các đoạn text/giá trị cụ thể có thể thay đổi theo từng bộ hồ sơ (ví dụ: số phiếu, ngày tháng, tên công trình/hạng mục, tên công ty, địa chỉ, người đại diện, chức vụ, số điện thoại, số tài khoản, tên ngân hàng, khối lượng, đơn giá, thành tiền...).
+Trả về JSON dạng:
+{{
+  "suggestions": [
+    {{
+      "original_text": "Đoạn text gốc xuất hiện chính xác trong văn bản (ví dụ: ngày 05 tháng 01 năm 2026 hoặc Số: 01/PYC)",
+      "var_name": "ten_bien_khong_dau",
+      "label": "Mô tả ngắn tiếng Việt (ví dụ: Ngày yêu cầu nghiệm thu)"
+    }}
+  ]
+}}
+Quy tắc:
+- original_text PHẢI khớp chính xác với chuỗi có trong văn bản để có thể tìm-thay-thế tự động.
+- var_name viết thường không dấu, dùng gạch dưới (snake_case).
+- Nếu đã có sẵn biến dạng {{{{ten_bien}}}} thì không cần gợi ý lại.
+- Tối đa 25 mục quan trọng nhất.
+
+Văn bản mẫu:
+{text_content[:7000]}
+"""
+    try:
+        res = call_gemini_json_generic([{"text": prompt}], api_key)
+        return res.get("suggestions", [])
+    except Exception:
+        return []
+
+
+def replace_in_paragraph(p, mapping):
+    full = p.text
+    if not full:
+        return
+    matched_keys = [k for k in mapping if k and k in full]
+    if not matched_keys:
+        return
+    # Try run-level replacement first to preserve inline formatting
+    for k in matched_keys:
+        val = str(mapping[k])
+        replaced_in_run = False
+        for run in p.runs:
+            if k in run.text:
+                run.text = run.text.replace(k, val)
+                replaced_in_run = True
+        if not replaced_in_run and k in p.text:
+            new_full = p.text.replace(k, val)
+            if p.runs:
+                p.runs[0].text = new_full
+                for r in p.runs[1:]:
+                    r.text = ""
+            else:
+                p.text = new_full
+
+
+def replace_in_table(table, mapping):
+    for row in table.rows:
+        for cell in row.cells:
+            for p in cell.paragraphs:
+                replace_in_paragraph(p, mapping)
+            for nt in cell.tables:
+                replace_in_table(nt, mapping)
+
+
+def render_filled_docx_bytes(raw_bytes, mapping):
+    doc = Document(io.BytesIO(raw_bytes))
+    for p in doc.paragraphs:
+        replace_in_paragraph(p, mapping)
+    for t in doc.tables:
+        replace_in_table(t, mapping)
+    for sec in doc.sections:
+        for p in sec.header.paragraphs:
+            replace_in_paragraph(p, mapping)
+        for t in sec.header.tables:
+            replace_in_table(t, mapping)
+        for p in sec.footer.paragraphs:
+            replace_in_paragraph(p, mapping)
+        for t in sec.footer.tables:
+            replace_in_table(t, mapping)
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
+def render_filled_xlsx_bytes(raw_bytes, mapping):
+    wb = openpyxl.load_workbook(io.BytesIO(raw_bytes))
+    for ws in wb.worksheets:
+        for row in ws.iter_rows():
+            for cell in row:
+                if isinstance(cell.value, str):
+                    txt = cell.value
+                    for k, v in mapping.items():
+                        if k and k in txt:
+                            txt = txt.replace(k, str(v))
+                    cell.value = txt
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def html_to_simple_docx_bytes(html_str):
+    text = re.sub(r"<br\s*/?>", "\n", html_str, flags=re.IGNORECASE)
+    text = re.sub(r"</(p|div|h1|h2|h3|h4|tr|li)>", "\n", text, flags=re.IGNORECASE)
+    text = re.sub(r"</(td|th)>", " | ", text, flags=re.IGNORECASE)
+    text = re.sub(r"<[^>]+>", "", text)
+    doc = Document()
+    for line in text.splitlines():
+        line_clean = line.strip()
+        if line_clean:
+            doc.add_paragraph(line_clean)
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
+@app.post("/api/doc/analyze")
+async def analyze_doc_template(request: Request):
+    user = require_user(request)
+    if not user:
+        return JSONResponse({"error": "Vui lòng đăng nhập trước."}, status_code=401)
+    try:
+        payload = await request.json()
+        fname = payload.get("file_name", "mau")
+        b64 = payload.get("file_base64", "")
+        mime = payload.get("mime_type", "")
+        api_key = os.environ.get("GEMINI_API_KEY", "").strip() or str(payload.get("api_key", "")).strip()
+        if not b64:
+            return JSONResponse({"error": "Thiếu nội dung file mẫu."}, status_code=400)
+
+        raw_bytes = base64.b64decode(b64)
+        lower_name = fname.lower()
+
+        if lower_name.endswith(".docx"):
+            txt = extract_docx_text(raw_bytes)
+            detected_vars = list(dict.fromkeys(re.findall(r"\{\{\s*([a-zA-Z0-9_]+)\s*\}\}", txt)))
+            suggestions = suggest_vars_from_text(txt, api_key)
+            return {
+                "doc_type": "docx",
+                "detected_vars": detected_vars,
+                "suggestions": suggestions,
+                "preview_text": txt[:2500],
+            }
+
+        if lower_name.endswith(".xlsx"):
+            txt = extract_xlsx_text(raw_bytes)
+            detected_vars = list(dict.fromkeys(re.findall(r"\{\{\s*([a-zA-Z0-9_]+)\s*\}\}", txt)))
+            suggestions = suggest_vars_from_text(txt, api_key)
+            return {
+                "doc_type": "xlsx",
+                "detected_vars": detected_vars,
+                "suggestions": suggestions,
+                "preview_text": txt[:2500],
+            }
+
+        # Image or PDF -> use Gemini AI to convert into HTML template with {{variables}}
+        if not api_key:
+            return JSONResponse(
+                {"error": "Cần Gemini API Key để đọc mẫu từ Ảnh/PDF (hoặc anh hãy dùng file Word .docx / Excel .xlsx)."},
+                status_code=400,
+            )
+        prompt = """Hãy đọc mẫu văn bản hành chính / phiếu nghiệm thu trong ảnh hoặc PDF này và dựng lại thành mã HTML sạch (giữ đúng bố cục, tiêu đề, bảng biểu, phần ký tên) để dùng làm mẫu in A4.
+Đồng thời, ở những vị trí thông tin có thể thay đổi theo từng bộ hồ sơ (như số phiếu, ngày tháng, tên công trình, hạng mục, tên công ty, địa chỉ, người đại diện, chức vụ, SĐT, tài khoản ngân hàng, số lượng...), hãy đặt biến dạng {{ten_bien_khong_dau}}.
+Trả về JSON đúng định dạng:
+{
+  "html_template": "<div style='font-family: Times New Roman; ...'>...</div>",
+  "detected_vars": ["ten_bien_1", "ten_bien_2"],
+  "suggestions": [
+    {"original_text": "{{ten_bien_1}}", "var_name": "ten_bien_1", "label": "Mô tả tiếng Việt"}
+  ]
+}"""
+        res = call_gemini_json_generic(
+            [{"text": prompt}, {"inline_data": {"mime_type": mime or "image/jpeg", "data": b64}}],
+            api_key,
+        )
+        return {
+            "doc_type": "html",
+            "html_template": res.get("html_template", ""),
+            "detected_vars": res.get("detected_vars", []),
+            "suggestions": res.get("suggestions", []),
+            "preview_text": "",
+        }
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=500)
+
+
+@app.post("/api/doc/parse_data")
+async def parse_doc_data(request: Request):
+    user = require_user(request)
+    if not user:
+        return JSONResponse({"error": "Vui lòng đăng nhập trước."}, status_code=401)
+    try:
+        payload = await request.json()
+        fname = payload.get("file_name", "").lower()
+        b64 = payload.get("file_base64", "")
+        mime = payload.get("mime_type", "")
+        api_key = os.environ.get("GEMINI_API_KEY", "").strip() or str(payload.get("api_key", "")).strip()
+        if not b64:
+            return JSONResponse({"error": "Thiếu dữ liệu file."}, status_code=400)
+
+        if fname.endswith(".xlsx"):
+            raw = base64.b64decode(b64)
+            wb = openpyxl.load_workbook(io.BytesIO(raw), data_only=True)
+            ws = wb.active
+            headers = [clean_str(ws.cell(1, c).value) or f"Cot_{c}" for c in range(1, ws.max_column + 1)]
+            rows = []
+            for r in range(2, ws.max_row + 1):
+                obj = {}
+                has_val = False
+                for c, h in enumerate(headers, start=1):
+                    v = ws.cell(r, c).value
+                    if isinstance(v, datetime):
+                        v_str = v.strftime("%d/%m/%Y")
+                    else:
+                        v_str = clean_str(v)
+                    if v_str:
+                        has_val = True
+                    obj[h] = v_str
+                if has_val:
+                    rows.append(obj)
+            return {"headers": headers, "rows": rows}
+
+        if not api_key:
+            return JSONResponse({"error": "Cần Gemini API Key để đọc bảng dữ liệu từ Ảnh/PDF."}, status_code=400)
+
+        prompt = """Hãy đọc bảng dữ liệu trong ảnh hoặc file PDF này. Hàng đầu tiên là tên các cột (headers), các hàng tiếp theo là dữ liệu cho từng bộ hồ sơ.
+Trả về JSON đúng định dạng:
+{
+  "headers": ["Cột 1", "Cột 2"],
+  "rows": [
+    {"Cột 1": "Giá trị 1", "Cột 2": "Giá trị 2"}
+  ]
+}"""
+        res = call_gemini_json_generic(
+            [{"text": prompt}, {"inline_data": {"mime_type": mime or "image/jpeg", "data": b64}}],
+            api_key,
+        )
+        return {"headers": res.get("headers", []), "rows": res.get("rows", [])}
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=500)
+
+
+@app.post("/api/doc/download_sample_excel")
+async def download_sample_excel(request: Request):
+    user = require_user(request)
+    if not user:
+        return JSONResponse({"error": "Vui lòng đăng nhập trước."}, status_code=401)
+    payload = await request.json()
+    variables = payload.get("variables", [])
+    if not variables:
+        return JSONResponse({"error": "Chưa có biến nào được chọn."}, status_code=400)
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Du_lieu_bien_doi"
+    ws.append(variables)
+    ws.append([f"Ví dụ {v}" for v in variables])
+    buf = io.BytesIO()
+    wb.save(buf)
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="Mau_Du_Lieu_Van_Ban.xlsx"'},
+    )
+
+
+@app.post("/api/doc/generate_batch")
+async def generate_doc_batch(request: Request):
+    user = require_user(request)
+    if not user:
+        return JSONResponse({"error": "Vui lòng đăng nhập trước."}, status_code=401)
+    try:
+        payload = await request.json()
+        templates = payload.get("templates", [])
+        rows = payload.get("rows", [])
+        if not templates or not rows:
+            raise ValueError("Cần ít nhất 1 mẫu văn bản và 1 dòng dữ liệu.")
+
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            for idx, row in enumerate(rows, start=1):
+                folder_name = f"Bo_{idx:02d}"
+                for tpl in templates:
+                    t_name = safe_slug(os.path.splitext(tpl.get("name", "VanBan"))[0])
+                    t_type = tpl.get("doc_type", "docx")
+                    mapping = {}
+                    for k, v in row.items():
+                        mapping[f"{{{{{k}}}}}"] = str(v if v is not None else "")
+                    for rep in tpl.get("replacements", []):
+                        orig = rep.get("original_text", "")
+                        vname = rep.get("var_name", "")
+                        if orig and vname in row:
+                            mapping[orig] = str(row[vname] if row[vname] is not None else "")
+
+                    if t_type == "docx":
+                        raw = base64.b64decode(tpl["file_base64"])
+                        out_bytes = render_filled_docx_bytes(raw, mapping)
+                        zf.writestr(f"{folder_name}/{t_name}.docx", out_bytes)
+                    elif t_type == "xlsx":
+                        raw = base64.b64decode(tpl["file_base64"])
+                        out_bytes = render_filled_xlsx_bytes(raw, mapping)
+                        zf.writestr(f"{folder_name}/{t_name}.xlsx", out_bytes)
+                    elif t_type == "html":
+                        html_txt = tpl.get("html_template", "")
+                        for k, v in mapping.items():
+                            html_txt = html_txt.replace(k, str(v))
+                        zf.writestr(f"{folder_name}/{t_name}.html", html_txt.encode("utf-8"))
+                        zf.writestr(f"{folder_name}/{t_name}.docx", html_to_simple_docx_bytes(html_txt))
+
+        add_log(user, "Xuất bộ văn bản hàng loạt", f"{len(rows)} bộ x {len(templates)} mẫu")
+        return Response(
+            content=buf.getvalue(),
+            media_type="application/zip",
+            headers={"Content-Disposition": 'attachment; filename="Ho_so_Van_Ban_Hang_Loat.zip"'},
+        )
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=400)

@@ -12,7 +12,7 @@
   .header { background: var(--primary); color: #fff; padding: 16px 22px; border-radius: 10px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
   .header h1 { margin: 0; font-size: 19px; }
   .header small { opacity: 0.85; font-size: 13px; }
-  .tabs { display: flex; gap: 8px; margin-bottom: 14px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
   .tab-btn { padding: 10px 18px; border: 1px solid var(--border); background: #fff; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 14px; color: #475569; }
   .tab-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
   .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px 20px; margin-bottom: 14px; }
@@ -53,6 +53,7 @@
   .badge { display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 11.5px; font-weight: 600; }
   .badge-ok { background: #dcfce7; color: #166534; }
   .badge-warn { background: #fef3c7; color: #92400e; }
+  .login-wrap { max-width: 420px; margin: 60px auto; background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 26px; box-shadow: 0 8px 24px rgba(15,23,42,0.08); }
 
   /* PRINT A4 PREVIEW */
   .print-overlay { position: fixed; inset: 0; background: #334155; z-index: 100; overflow-y: auto; padding: 20px; }
@@ -73,15 +74,65 @@
 </style>
 </head>
 <body>
-<div class="container no-print">
+
+<!-- ================= LOGIN SCREEN ================= -->
+<div id="loginScreen" class="login-wrap no-print">
+  <h2 style="margin:0 0 6px 0; color:var(--primary);">ĐĂNG NHẬP HỆ THỐNG</h2>
+  <p style="margin:0 0 16px 0; font-size:13px; color:#64748b;">Hệ thống Xuất Hồ Sơ Hóa Đơn - Vui lòng đăng nhập để tiếp tục</p>
+  <div style="margin-bottom:12px;">
+    <label>Tên đăng nhập</label>
+    <input id="loginUser" placeholder="VD: admin hoặc nhanvien1" onkeydown="if(event.key==='Enter')doLogin()" />
+  </div>
+  <div style="margin-bottom:14px;">
+    <label>Mật khẩu</label>
+    <input id="loginPass" type="password" placeholder="Nhập mật khẩu..." onkeydown="if(event.key==='Enter')doLogin()" />
+  </div>
+  <button class="btn btn-primary" style="width:100%;" onclick="doLogin()">Đăng nhập</button>
+  <div id="loginError" class="status err hidden"></div>
+</div>
+
+<!-- ================= MAIN APP ================= -->
+<div id="appContainer" class="container no-print hidden">
   <div class="header">
     <div>
-      <h1>HỆ THỐNG XUẤT HỒ SƠ HÓA ĐƠN - IN VẠN HẢI</h1>
-      <small>Xuất đơn lẻ hoặc hàng loạt (nhiều ảnh hóa đơn / file Excel / dán text) • Xuất Excel (.xlsx / .zip) & In PDF</small>
+      <h1>HỆ THỐNG XUẤT HỒ SƠ HÓA ĐƠN</h1>
+      <small id="userGreeting">Đang đăng nhập...</small>
     </div>
     <div class="btn-group">
+      <button id="btnAdminPanel" class="btn btn-secondary hidden" onclick="openAdminModal()">Nhật ký & Tài khoản</button>
       <button class="btn btn-secondary" onclick="openCustomerModal()">Danh bạ Khách hàng</button>
       <button class="btn btn-secondary" onclick="openSettings()">Cài đặt Gemini Key</button>
+      <button class="btn btn-danger" style="padding:9px 14px; font-size:13.5px;" onclick="doLogout()">Đăng xuất</button>
+    </div>
+  </div>
+
+  <!-- CONG TY XUAT HOA DON (BEN BAN / BEN GIAO) -->
+  <div class="card">
+    <h2>
+      <span>Công ty Xuất Hóa Đơn (Bên bán / Bên giao - mặc định do người dùng chọn)</span>
+      <div class="btn-group">
+        <button class="btn btn-secondary" style="padding:5px 10px; font-size:12px;" onclick="setDefaultSeller()">Đặt làm mặc định</button>
+        <button class="btn btn-secondary" style="padding:5px 10px; font-size:12px;" onclick="saveCurrentSeller()">+ Lưu / Thêm công ty xuất HĐ</button>
+        <button class="btn btn-danger" onclick="deleteCurrentSeller()">Xóa</button>
+      </div>
+    </h2>
+    <div class="grid">
+      <div class="full">
+        <label>Chọn nhanh Công ty Xuất Hóa Đơn</label>
+        <select id="sellerSelect" onchange="onSelectSeller()"></select>
+      </div>
+      <div>
+        <label>Tên công ty xuất hóa đơn</label>
+        <input id="seller_ten" oninput="syncSellerLabels()" />
+      </div>
+      <div>
+        <label>Mã số thuế (Bên xuất)</label>
+        <input id="seller_mst" />
+      </div>
+      <div class="full">
+        <label>Địa chỉ (Bên xuất)</label>
+        <input id="seller_dia_chi" />
+      </div>
     </div>
   </div>
 
@@ -171,7 +222,7 @@
         <div>
           <label>Địa điểm giao hàng (Đơn đặt hàng)</label>
           <div class="btn-group" style="margin-bottom:6px;">
-            <button type="button" class="pill active" id="btnAddrDefault" onclick="setAddrMode('default')">Mặc định (In Vạn Hải)</button>
+            <button type="button" class="pill active" id="btnAddrDefault" onclick="setAddrMode('default')">Mặc định (Công ty xuất HĐ)</button>
             <button type="button" class="pill" id="btnAddrCustom" onclick="setAddrMode('custom')">Tùy chỉnh địa chỉ</button>
           </div>
           <div id="customAddrBox" class="hidden">
@@ -188,7 +239,7 @@
           </div>
           <div id="peopleBox" class="grid hidden">
             <div>
-              <label>Người giao hàng (Bên A - In Vạn Hải)</label>
+              <label>Người giao hàng (Bên A)</label>
               <input id="nguoi_giao" list="giaoSuggestions" placeholder="Họ tên người giao..." onchange="autoFillTitle('giao')" />
               <datalist id="giaoSuggestions"></datalist>
             </div>
@@ -295,7 +346,7 @@
         <div>
           <label>Địa điểm giao hàng (Đơn đặt hàng)</label>
           <div class="btn-group" style="margin-bottom:6px;">
-            <button type="button" class="pill active" id="btnBatchAddrDefault" onclick="setBatchAddrMode('default')">Mặc định (In Vạn Hải)</button>
+            <button type="button" class="pill active" id="btnBatchAddrDefault" onclick="setBatchAddrMode('default')">Mặc định (Công ty xuất HĐ)</button>
             <button type="button" class="pill" id="btnBatchAddrCustom" onclick="setBatchAddrMode('custom')">Tùy chỉnh địa chỉ</button>
           </div>
           <div id="batchCustomAddrBox" class="hidden">
@@ -312,7 +363,7 @@
           </div>
           <div id="batchPeopleBox" class="grid hidden">
             <div>
-              <label>Người giao hàng (Bên A - In Vạn Hải)</label>
+              <label>Người giao hàng (Bên A)</label>
               <input id="batch_nguoi_giao" list="batchGiaoSuggestions" placeholder="Chọn hoặc nhập tên người giao..." onchange="autoFillBatchTitle('giao')" />
               <datalist id="batchGiaoSuggestions"></datalist>
             </div>
@@ -360,6 +411,43 @@
         <button class="btn btn-primary" onclick="downloadBatchZip()">Tải toàn bộ file Excel (.zip)</button>
       </div>
       <div id="batchExportStatus" class="status hidden"></div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL ADMIN: NHAT KY & TAI KHOAN -->
+<div id="adminModal" class="modal-bg hidden">
+  <div class="modal" style="max-width:820px;">
+    <h3 style="margin-top:0;">Quản lý Người dùng & Nhật ký sử dụng</h3>
+    <div class="tabs" style="margin-bottom:10px;">
+      <button class="tab-btn active" id="admTabLogs" onclick="switchAdminTab('logs')">Nhật ký hoạt động</button>
+      <button class="tab-btn" id="admTabUsers" onclick="switchAdminTab('users')">Tài khoản đăng nhập</button>
+    </div>
+    <div id="admPaneLogs">
+      <div class="btn-group" style="justify-content:space-between; margin-bottom:8px;">
+        <span class="hint">Theo dõi những tài khoản đã đăng nhập và xuất hồ sơ gần đây:</span>
+        <button class="btn btn-secondary" style="padding:5px 10px; font-size:12px;" onclick="loadAdminLogs()">Làm mới</button>
+      </div>
+      <table>
+        <thead><tr><th>Thời gian</th><th>Tài khoản</th><th>Họ tên</th><th>Thao tác</th><th>Chi tiết</th></tr></thead>
+        <tbody id="logsTableBody"></tbody>
+      </table>
+    </div>
+    <div id="admPaneUsers" class="hidden">
+      <div class="grid" style="margin-bottom:10px; background:#f8fafc; padding:10px; border-radius:8px; border:1px solid var(--border);">
+        <div><label>Tên đăng nhập</label><input id="new_u_name" placeholder="VD: ketoan2" /></div>
+        <div><label>Mật khẩu (để trống nếu giữ cũ)</label><input id="new_u_pass" placeholder="Mật khẩu..." /></div>
+        <div><label>Họ tên hiển thị</label><input id="new_u_full" placeholder="VD: Nguyễn Thị B" /></div>
+        <div><label>Quyền</label><select id="new_u_role"><option value="user">Nhân viên (user)</option><option value="admin">Quản trị (admin)</option></select></div>
+        <div class="full" style="text-align:right;"><button class="btn btn-primary" onclick="saveUserAccount()">+ Lưu / Thêm tài khoản</button></div>
+      </div>
+      <table>
+        <thead><tr><th>Tài khoản</th><th>Họ tên</th><th>Quyền</th><th></th></tr></thead>
+        <tbody id="usersTableBody"></tbody>
+      </table>
+    </div>
+    <div style="margin-top:14px; text-align:right;">
+      <button class="btn btn-secondary" onclick="closeModal('adminModal')">Đóng</button>
     </div>
   </div>
 </div>
@@ -414,10 +502,13 @@
 
 <script>
 const LS_CUSTOMERS = 'vh_customers_v1';
+const LS_SELLERS = 'vh_sellers_v1';
 const LS_HISTORY = 'vh_history_v1';
 const LS_KEY = 'vh_gemini_key';
+const LS_TOKEN = 'vh_auth_token';
 
 let customers = [];
+let sellers = [];
 let historyMap = {};
 let batchList = [];
 let addrMode = 'default';
@@ -425,6 +516,64 @@ let fillPeople = false;
 let batchAddrMode = 'default';
 let batchFillPeople = false;
 let hasServerKey = false;
+let currentUser = null;
+
+function getToken() { return localStorage.getItem(LS_TOKEN) || ''; }
+function authHeaders(extra = {}) { return { ...extra, 'Authorization': 'Bearer ' + getToken() }; }
+
+async function checkAuth() {
+  const token = getToken();
+  if (!token) return showLogin();
+  try {
+    const res = await fetch('/api/me', { headers: authHeaders() });
+    if (!res.ok) return showLogin();
+    currentUser = await res.json();
+    showApp();
+  } catch (e) {
+    showLogin();
+  }
+}
+
+function showLogin() {
+  document.getElementById('loginScreen').classList.remove('hidden');
+  document.getElementById('appContainer').classList.add('hidden');
+}
+
+function showApp() {
+  document.getElementById('loginScreen').classList.add('hidden');
+  document.getElementById('appContainer').classList.remove('hidden');
+  document.getElementById('userGreeting').textContent = `Người dùng: ${currentUser.full_name} (${currentUser.username}) • ${currentUser.role === 'admin' ? 'Quản trị viên' : 'Nhân viên'}`;
+  document.getElementById('btnAdminPanel').classList.toggle('hidden', currentUser.role !== 'admin');
+  initApp();
+}
+
+async function doLogin() {
+  const username = document.getElementById('loginUser').value.trim();
+  const password = document.getElementById('loginPass').value;
+  const errBox = document.getElementById('loginError');
+  errBox.classList.add('hidden');
+  try {
+    const res = await fetch('/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Đăng nhập thất bại');
+    localStorage.setItem(LS_TOKEN, data.token);
+    currentUser = data.user;
+    showApp();
+  } catch (e) {
+    errBox.textContent = e.message;
+    errBox.classList.remove('hidden');
+  }
+}
+
+function doLogout() {
+  localStorage.removeItem(LS_TOKEN);
+  currentUser = null;
+  showLogin();
+}
 
 function switchTab(tab) {
   document.getElementById('tabSingle').classList.toggle('active', tab === 'single');
@@ -442,12 +591,22 @@ async function initApp() {
     ? '✓ Đã kết nối Gemini API trên hệ thống'
     : (localStorage.getItem(LS_KEY) ? '✓ Đang dùng Gemini Key cá nhân' : 'Chưa có Gemini Key (chỉ cần khi đọc ảnh)');
 
+  // Load sellers
+  let baseSellers = [];
+  try {
+    const sr = await fetch('/sellers.json');
+    if (sr.ok) baseSellers = await sr.json();
+  } catch (e) {}
+  const savedSellers = JSON.parse(localStorage.getItem(LS_SELLERS) || 'null');
+  sellers = Array.isArray(savedSellers) && savedSellers.length ? savedSellers : baseSellers;
+  renderSellerSelect();
+
+  // Load customers
   let baseCust = [];
   try {
     const res = await fetch('/customers.json');
     if (res.ok) baseCust = await res.json();
   } catch (e) {}
-
   const saved = JSON.parse(localStorage.getItem(LS_CUSTOMERS) || '[]');
   const merged = [...baseCust];
   saved.forEach(sc => {
@@ -458,12 +617,94 @@ async function initApp() {
   customers = merged;
   historyMap = JSON.parse(localStorage.getItem(LS_HISTORY) || '{}');
   renderCustomerSelect();
-  if (customers.length > 0) {
+  if (customers.length > 0 && !document.getElementById('ten_cong_ty').value) {
     document.getElementById('customerSelect').value = '0';
     onSelectCustomer();
   }
 }
 
+// ================= SELLER MANAGEMENT =================
+function renderSellerSelect() {
+  const sel = document.getElementById('sellerSelect');
+  sel.innerHTML = '';
+  let defIdx = sellers.findIndex(s => s.is_default);
+  if (defIdx < 0) defIdx = 0;
+  sellers.forEach((s, i) => {
+    const opt = document.createElement('option');
+    opt.value = i;
+    opt.textContent = `${s.ten_cong_ty}${s.is_default ? ' ★ (Mặc định)' : ''} - MST: ${s.mst || ''}`;
+    sel.appendChild(opt);
+  });
+  if (sellers.length > 0) {
+    sel.value = String(defIdx);
+    onSelectSeller();
+  }
+}
+
+function onSelectSeller() {
+  const idx = Number(document.getElementById('sellerSelect').value);
+  const s = sellers[idx];
+  if (!s) return;
+  document.getElementById('seller_ten').value = s.ten_cong_ty || '';
+  document.getElementById('seller_mst').value = s.mst || '';
+  document.getElementById('seller_dia_chi').value = s.dia_chi || '';
+  syncSellerLabels();
+}
+
+function getCurrentSeller() {
+  return {
+    ten_cong_ty: document.getElementById('seller_ten').value.trim(),
+    mst: document.getElementById('seller_mst').value.trim(),
+    dia_chi: document.getElementById('seller_dia_chi').value.trim(),
+  };
+}
+
+function syncSellerLabels() {
+  const name = document.getElementById('seller_ten').value.trim() || 'Công ty xuất HĐ';
+  const shortName = name.length > 26 ? name.slice(0, 26) + '...' : name;
+  document.getElementById('btnAddrDefault').textContent = `Mặc định (${shortName})`;
+  document.getElementById('btnBatchAddrDefault').textContent = `Mặc định (${shortName})`;
+}
+
+function saveCurrentSeller() {
+  const cur = getCurrentSeller();
+  if (!cur.ten_cong_ty) return alert('Nhập tên công ty xuất hóa đơn.');
+  const idx = sellers.findIndex(s => (cur.mst && s.mst === cur.mst) || s.ten_cong_ty.toLowerCase() === cur.ten_cong_ty.toLowerCase());
+  if (idx >= 0) {
+    sellers[idx] = { ...sellers[idx], ...cur };
+  } else {
+    sellers.push({ ...cur, is_default: sellers.length === 0 });
+  }
+  localStorage.setItem(LS_SELLERS, JSON.stringify(sellers));
+  renderSellerSelect();
+  alert('Đã lưu Công ty xuất hóa đơn!');
+}
+
+function setDefaultSeller() {
+  const cur = getCurrentSeller();
+  if (!cur.ten_cong_ty) return alert('Nhập tên công ty xuất hóa đơn.');
+  let idx = sellers.findIndex(s => (cur.mst && s.mst === cur.mst) || s.ten_cong_ty.toLowerCase() === cur.ten_cong_ty.toLowerCase());
+  sellers = sellers.map(s => ({ ...s, is_default: false }));
+  if (idx >= 0) {
+    sellers[idx] = { ...cur, is_default: true };
+  } else {
+    sellers.push({ ...cur, is_default: true });
+  }
+  localStorage.setItem(LS_SELLERS, JSON.stringify(sellers));
+  renderSellerSelect();
+  alert(`Đã đặt "${cur.ten_cong_ty}" làm mặc định!`);
+}
+
+function deleteCurrentSeller() {
+  if (sellers.length <= 1) return alert('Cần giữ lại ít nhất 1 công ty xuất hóa đơn.');
+  const idx = Number(document.getElementById('sellerSelect').value);
+  sellers.splice(idx, 1);
+  if (!sellers.some(s => s.is_default)) sellers[0].is_default = true;
+  localStorage.setItem(LS_SELLERS, JSON.stringify(sellers));
+  renderSellerSelect();
+}
+
+// ================= CUSTOMER MANAGEMENT =================
 function renderCustomerSelect() {
   const sel = document.getElementById('customerSelect');
   const list = document.getElementById('companyNameList');
@@ -567,8 +808,9 @@ function autoFillTitle(type) {
 function recordHistory(payload) {
   const key = payload.mst || (payload.ten_cong_ty || '').toLowerCase();
   if (!key) return;
+  const sellerName = (payload.seller && payload.seller.ten_cong_ty) || 'CÔNG TY TNHH IN VẠN HẢI';
   const h = historyMap[key] || { dia_diem_giao: [], nguoi_giao: [], nguoi_nhan: [] };
-  if (payload.dia_diem_giao && payload.dia_diem_giao !== 'CÔNG TY TNHH IN VẠN HẢI') {
+  if (payload.dia_diem_giao && payload.dia_diem_giao !== sellerName) {
     h.dia_diem_giao = [payload.dia_diem_giao, ...h.dia_diem_giao.filter(x => x !== payload.dia_diem_giao)].slice(0, 10);
   }
   if (payload.dien_nguoi_giao_nhan && payload.nguoi_giao) {
@@ -667,7 +909,9 @@ function collectPayload() {
       });
     }
   });
+  const seller = getCurrentSeller();
   return {
+    seller,
     so_hoa_don: document.getElementById('so_hoa_don').value.trim(),
     ngay_hoa_don: document.getElementById('ngay_hoa_don').value.trim(),
     back_days: parseInt(document.getElementById('back_days').value || '3', 10),
@@ -678,7 +922,7 @@ function collectPayload() {
     chuc_vu: document.getElementById('chuc_vu').value.trim(),
     sdt: document.getElementById('sdt').value.trim(),
     thue_vat: parseFloat(document.getElementById('thue_vat').value || '8'),
-    dia_diem_giao: addrMode === 'default' ? 'CÔNG TY TNHH IN VẠN HẢI' : document.getElementById('dia_diem_giao').value.trim(),
+    dia_diem_giao: addrMode === 'default' ? seller.ten_cong_ty : document.getElementById('dia_diem_giao').value.trim(),
     dien_nguoi_giao_nhan: fillPeople,
     nguoi_giao: document.getElementById('nguoi_giao').value.trim(),
     chuc_vu_giao: document.getElementById('chuc_vu_giao').value.trim(),
@@ -718,19 +962,22 @@ async function extractOneFile(file) {
   const b64 = await readFileAsBase64(file);
   const res = await fetch('/api/extract', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({
       file_base64: b64,
       mime_type: file.type || 'image/jpeg',
-      api_key: localStorage.getItem(LS_KEY) || ''
+      api_key: localStorage.getItem(LS_KEY) || '',
+      seller: getCurrentSeller(),
     })
   });
+  if (res.status === 401) { doLogout(); throw new Error('Phiên đăng nhập hết hạn.'); }
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || 'Lỗi trích xuất');
 
   const matched = findCustomerMatch(data.mst, data.ten_cong_ty);
   const baseDefaults = collectPayload();
   return {
+    seller: getCurrentSeller(),
     so_hoa_don: data.so_hoa_don || '',
     ngay_hoa_don: data.ngay_hoa_don || '',
     back_days: baseDefaults.back_days,
@@ -752,7 +999,6 @@ async function extractOneFile(file) {
   };
 }
 
-// Drag & Drop for single & batch
 ['dropZone', 'batchDropZone'].forEach(id => {
   const el = document.getElementById(id);
   el.addEventListener('dragover', e => { e.preventDefault(); el.classList.add('drag'); });
@@ -786,7 +1032,6 @@ async function handleFilesUpload(fileList) {
     return;
   }
 
-  // Multi-file batch mode
   switchTab('batch');
   const st = document.getElementById('batchExtractStatus');
   st.className = 'status info';
@@ -821,6 +1066,7 @@ function mapCompanyRefToDossier(order) {
   const matched = findCustomerMatch(ref, ref);
   const baseDefaults = collectPayload();
   return {
+    seller: getCurrentSeller(),
     so_hoa_don: order.so_hoa_don || '',
     ngay_hoa_don: order.ngay_hoa_don || '',
     back_days: baseDefaults.back_days,
@@ -852,9 +1098,10 @@ async function handleBatchExcelUpload(file) {
     const b64 = await readFileAsBase64(file);
     const res = await fetch('/api/parse_batch', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ file_base64: b64 })
     });
+    if (res.status === 401) { doLogout(); return; }
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Lỗi đọc file Excel');
     const orders = data.orders || [];
@@ -961,9 +1208,10 @@ async function downloadExcel() {
   try {
     const res = await fetch('/api/export_excel', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(payload)
     });
+    if (res.status === 401) { doLogout(); return; }
     if (!res.ok) throw new Error((await res.json()).error || 'Lỗi xuất Excel');
     const blob = await res.blob();
     const a = document.createElement('a');
@@ -1005,12 +1253,8 @@ function getBatchSuggestionPool() {
     if (p.mst) keys.add(p.mst.trim());
     if (p.ten_cong_ty) keys.add(p.ten_cong_ty.trim().toLowerCase());
   });
-  if (keys.size === 0) {
-    Object.keys(historyMap).forEach(k => keys.add(k));
-  }
-  const addrs = [];
-  const giaos = [];
-  const nhans = [];
+  if (keys.size === 0) Object.keys(historyMap).forEach(k => keys.add(k));
+  const addrs = [], giaos = [], nhans = [];
   const seenA = new Set(), seenG = new Set(), seenN = new Set();
   keys.forEach(k => {
     const h = historyMap[k];
@@ -1051,10 +1295,11 @@ function autoFillBatchTitle(type) {
 }
 
 function getPreparedBatchList() {
+  const seller = getCurrentSeller();
   const backDays = parseInt(document.getElementById('batch_back_days').value || '3', 10);
   const diaDiem = batchAddrMode === 'default'
-    ? 'CÔNG TY TNHH IN VẠN HẢI'
-    : (document.getElementById('batch_dia_diem_giao').value.trim() || 'CÔNG TY TNHH IN VẠN HẢI');
+    ? seller.ten_cong_ty
+    : (document.getElementById('batch_dia_diem_giao').value.trim() || seller.ten_cong_ty);
   const ng = document.getElementById('batch_nguoi_giao').value.trim();
   const cvg = document.getElementById('batch_chuc_vu_giao').value.trim();
   const nn = document.getElementById('batch_nguoi_nhan').value.trim();
@@ -1062,6 +1307,7 @@ function getPreparedBatchList() {
 
   return batchList.map(item => ({
     ...item,
+    seller,
     back_days: backDays,
     dia_diem_giao: diaDiem,
     dien_nguoi_giao_nhan: batchFillPeople,
@@ -1083,17 +1329,18 @@ async function downloadBatchZip() {
   try {
     const res = await fetch('/api/export_batch', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ dossiers: prepared })
     });
+    if (res.status === 401) { doLogout(); return; }
     if (!res.ok) throw new Error((await res.json()).error || 'Lỗi xuất ZIP');
     const blob = await res.blob();
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `Ho_so_Hang_Loat_${batchList.length}_HD.zip`;
+    a.download = `Ho_so_Hang_Loat_${prepared.length}_HD.zip`;
     a.click();
     st.className = 'status ok';
-    st.textContent = `Đã tải xuống thành công file ZIP chứa ${batchList.length} bộ hồ sơ Excel!`;
+    st.textContent = `Đã tải xuống thành công file ZIP chứa ${prepared.length} bộ hồ sơ Excel!`;
   } catch (e) {
     st.className = 'status err';
     st.textContent = 'Lỗi: ' + e.message;
@@ -1101,6 +1348,11 @@ async function downloadBatchZip() {
 }
 
 function renderDossierHtml(p) {
+  const s = p.seller || getCurrentSeller();
+  const sName = s.ten_cong_ty || 'CÔNG TY TNHH IN VẠN HẢI';
+  const sMst = s.mst || '0108977619';
+  const sAddr = s.dia_chi || 'Số 19A Ngách 87/5 Phú Đô, Phường Từ Liêm, Thành phố Hà Nội, Việt Nam';
+
   const ddh = calcOrderDate(p.ngay_hoa_don, p.back_days ?? 3) || { d: '...', m: '...', y: '2026' };
   const hdParts = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(p.ngay_hoa_don || '') || ['', '...', '...', '2026'];
   let sum = 0;
@@ -1133,8 +1385,8 @@ function renderDossierHtml(p) {
         ${p.mst ? `Mã số thuế: ${p.mst}` : ''}
       </div>
       <div style="border:1px solid #000; border-top:none; padding:8px; line-height:1.5; margin-bottom:10px;">
-        <b>Kính gửi: CÔNG TY TNHH IN VẠN HẢI</b><br/>
-        Địa chỉ: Số 19A Ngách 87/5 Phú Đô, Phường Từ Liêm, Thành phố Hà Nội, Việt Nam<br/>
+        <b>Kính gửi: ${sName}</b><br/>
+        Địa chỉ: ${sAddr}<br/>
         ${p.ten_cong_ty || ''} có nhu cầu đặt hàng in ấn tại Quý công ty theo yêu cầu. Nội dung đặt hàng như sau:
       </div>
       <table>
@@ -1148,7 +1400,7 @@ function renderDossierHtml(p) {
       </table>
       <div style="margin-top:12px; line-height:1.6;">
         Thời gian giao hàng: ${p.ngay_hoa_don || ''}<br/>
-        Địa điểm giao hàng: ${p.dia_diem_giao || 'CÔNG TY TNHH IN VẠN HẢI'}<br/>
+        Địa điểm giao hàng: ${p.dia_diem_giao || sName}<br/>
         Phương thức thanh toán:<br/>
         - Thanh toán bằng hình thức chuyển khoản.<br/>
         - Thời gian thanh toán do 2 bên thỏa thuận cho mỗi đơn hàng
@@ -1162,14 +1414,14 @@ function renderDossierHtml(p) {
     </div>
 
     <div class="a4-page">
-      <div class="bold" style="font-size:12pt;">CÔNG TY TNHH IN VẠN HẢI</div>
-      <div style="font-style:italic; margin-bottom:14px;">Địa chỉ: Số 19A Ngách 87/5 Phú Đô, Phường Từ Liêm, Thành phố Hà Nội, Việt Nam</div>
+      <div class="bold" style="font-size:12pt;">${sName}</div>
+      <div style="font-style:italic; margin-bottom:14px;">Địa chỉ: ${sAddr}</div>
       <div class="center bold" style="font-size:15pt; margin:14px 0;">BIÊN BẢN GIAO NHẬN HÀNG HÓA</div>
       <div style="line-height:1.65;">
         Hôm nay, ngày ${String(hdParts[1]).padStart(2,'0')} tháng ${String(hdParts[2]).padStart(2,'0')} năm ${hdParts[3]}, chúng tôi gồm có:<br/>
-        <b>Bên giao hàng (Bên A): CÔNG TY TNHH IN VẠN HẢI</b><br/>
-        Địa chỉ: Số 19A Ngách 87/5 Phú Đô, Phường Từ Liêm, Thành phố Hà Nội, Việt Nam<br/>
-        Mã số thuế: 0108977619<br/>
+        <b>Bên giao hàng (Bên A): ${sName}</b><br/>
+        Địa chỉ: ${sAddr}<br/>
+        Mã số thuế: ${sMst}<br/>
         ${ngTxt}<br/>
         <b>Bên nhận hàng (Bên B): ${p.ten_cong_ty || ''}</b><br/>
         ${p.dia_chi ? `Địa chỉ: ${p.dia_chi}<br/>` : ''}
@@ -1204,6 +1456,73 @@ function openPrintPreview(list) {
 function printBatchAll() {
   if (!batchList.length) return alert('Danh sách hàng loạt đang trống.');
   openPrintPreview(getPreparedBatchList());
+}
+
+// ================= ADMIN PANEL =================
+function openAdminModal() {
+  document.getElementById('adminModal').classList.remove('hidden');
+  switchAdminTab('logs');
+}
+
+function switchAdminTab(t) {
+  document.getElementById('admTabLogs').classList.toggle('active', t === 'logs');
+  document.getElementById('admTabUsers').classList.toggle('active', t === 'users');
+  document.getElementById('admPaneLogs').classList.toggle('hidden', t !== 'logs');
+  document.getElementById('admPaneUsers').classList.toggle('hidden', t !== 'users');
+  if (t === 'logs') loadAdminLogs();
+  else loadAdminUsers();
+}
+
+async function loadAdminLogs() {
+  const res = await fetch('/api/logs', { headers: authHeaders() });
+  const data = await res.json();
+  const tb = document.getElementById('logsTableBody');
+  const logs = data.logs || [];
+  tb.innerHTML = logs.length ? logs.map(l => `
+    <tr><td>${l.time}</td><td><b>${l.username}</b></td><td>${l.full_name}</td><td>${l.action}</td><td>${l.detail || ''}</td></tr>
+  `).join('') : '<tr><td colspan="5" class="center">Chưa có nhật ký nào.</td></tr>';
+}
+
+async function loadAdminUsers() {
+  const res = await fetch('/api/users', { headers: authHeaders() });
+  const data = await res.json();
+  const tb = document.getElementById('usersTableBody');
+  tb.innerHTML = (data.users || []).map(u => `
+    <tr>
+      <td><b>${u.username}</b></td><td>${u.full_name}</td><td>${u.role}</td>
+      <td>${u.username !== 'admin' ? `<button class="btn btn-danger" onclick="deleteUserAccount('${u.username}')">Xóa</button>` : ''}</td>
+    </tr>
+  `).join('');
+}
+
+async function saveUserAccount() {
+  const res = await fetch('/api/users', {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({
+      action: 'upsert',
+      username: document.getElementById('new_u_name').value.trim(),
+      password: document.getElementById('new_u_pass').value,
+      full_name: document.getElementById('new_u_full').value.trim(),
+      role: document.getElementById('new_u_role').value,
+    })
+  });
+  const data = await res.json();
+  if (!res.ok) return alert(data.error || 'Lỗi lưu tài khoản');
+  document.getElementById('new_u_name').value = '';
+  document.getElementById('new_u_pass').value = '';
+  document.getElementById('new_u_full').value = '';
+  loadAdminUsers();
+}
+
+async function deleteUserAccount(username) {
+  if (!confirm(`Xóa tài khoản "${username}"?`)) return;
+  await fetch('/api/users', {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ action: 'delete', username })
+  });
+  loadAdminUsers();
 }
 
 function openSettings() {
@@ -1255,10 +1574,10 @@ function importCustomersJson(file) {
 }
 function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
 
-initApp();
 updateOrderDatePreview();
 addItemRow({ ten: 'Decal dán 2,5x3', dvt: 'Cái', so_luong: 15000, don_gia: 500 });
 addItemRow({ ten: 'Decal dán 3,2x4', dvt: 'Cái', so_luong: 5000, don_gia: 710 });
+checkAuth();
 </script>
 </body>
 </html>

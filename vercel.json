@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
     "api/index.py": {
-      "includeFiles": "{api/Mau_Ho_So_Chuan.xlsx,public/**}"
+      "includeFiles": "{api/Mau_Ho_So_Chuan.xlsx,api/users.json,public/**}"
     }
   }
 }

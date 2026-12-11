@@ -1,13 +1,16 @@
 import base64
+import hashlib
+import hmac
 import io
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 import zipfile
 from copy import copy
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
 import openpyxl
@@ -18,36 +21,131 @@ app = FastAPI()
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PUBLIC_DIR = os.path.join(BASE_DIR, "public")
-TEMPLATE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Mau_Ho_So_Chuan.xlsx")
+API_DIR = os.path.dirname(os.path.abspath(__file__))
+TEMPLATE_PATH = os.path.join(API_DIR, "Mau_Ho_So_Chuan.xlsx")
+USERS_PATH = os.path.join(API_DIR, "users.json")
+RUNTIME_USERS_PATH = "/tmp/runtime_users.json"
+LOGS_PATH = "/tmp/usage_logs.json"
 
-DEFAULT_DELIVERY_PLACE = "CÔNG TY TNHH IN VẠN HẢI"
+DEFAULT_SELLER = {
+    "ten_cong_ty": "CÔNG TY TNHH IN VẠN HẢI",
+    "mst": "0108977619",
+    "dia_chi": "Số 19A Ngách 87/5 Phú Đô, Phường Từ Liêm, Thành phố Hà Nội, Việt Nam",
+}
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 GEMINI_FALLBACK_MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash"]
 
-EXTRACTION_PROMPT = """Bạn là trợ lý kế toán. Hãy đọc hình ảnh hoặc file PDF hóa đơn GTGT (VAT Invoice) Việt Nam này và trích xuất chính xác thông tin của BÊN MUA HÀNG và BẢNG HÀNG HÓA.
-Lưu ý:
-- Không nhầm lẫn thông tin Bên bán hàng (CÔNG TY TNHH IN VẠN HẢI, MST 0108977619) với Bên mua hàng.
-- Trả về đúng định dạng JSON với các trường sau:
-{
-  "so_hoa_don": "Số hóa đơn (ví dụ: 147)",
-  "ngay_hoa_don": "DD/MM/YYYY (ví dụ: 27/03/2026)",
-  "ten_cong_ty": "Tên đơn vị mua hàng viết đúng theo hóa đơn",
-  "mst": "Mã số thuế bên mua hàng",
-  "dia_chi": "Địa chỉ bên mua hàng",
-  "thue_vat": 8,
-  "hang_hoa": [
-    {
-      "ten": "Tên hàng hóa, dịch vụ",
-      "dvt": "Đơn vị tính",
-      "so_luong": 15000,
-      "don_gia": 500
+VN_TZ = timezone(timedelta(hours=7))
+MEMORY_LOGS = []
+
+
+def get_auth_secret():
+    return (os.environ.get("AUTH_SECRET") or os.environ.get("GEMINI_API_KEY") or "van-hai-invoice-secret-2026").encode("utf-8")
+
+
+def load_users():
+    users = []
+    env_users = os.environ.get("APP_USERS", "").strip()
+    if env_users:
+        try:
+            users = json.loads(env_users)
+        except Exception:
+            users = []
+    elif os.path.exists(USERS_PATH):
+        with open(USERS_PATH, "r", encoding="utf-8") as f:
+            users = json.load(f)
+
+    if os.path.exists(RUNTIME_USERS_PATH):
+        try:
+            with open(RUNTIME_USERS_PATH, "r", encoding="utf-8") as f:
+                rt = json.load(f)
+            by_u = {u["username"]: u for u in users}
+            for u in rt:
+                by_u[u["username"]] = u
+            users = list(by_u.values())
+        except Exception:
+            pass
+
+    admin_pw = os.environ.get("ADMIN_PASSWORD", "").strip()
+    if admin_pw:
+        for u in users:
+            if u.get("username") == "admin":
+                u["password"] = admin_pw
+    return users
+
+
+def save_runtime_users(users):
+    with open(RUNTIME_USERS_PATH, "w", encoding="utf-8") as f:
+        json.dump(users, f, ensure_ascii=False, indent=2)
+
+
+def sign_token(user):
+    payload = {
+        "u": user["username"],
+        "n": user.get("full_name", user["username"]),
+        "r": user.get("role", "user"),
+        "exp": int(time.time()) + 86400 * 7,
     }
-  ]
-}
-Quy tắc số liệu:
-- so_luong, don_gia, thue_vat phải là SỐ thuần (không dấu chấm phân cách hàng nghìn, không ký hiệu %). Ví dụ 15.000 -> 15000, 8% -> 8.
-- Nếu trường nào không có trên hóa đơn, trả về chuỗi rỗng "" (hoặc 0 cho số).
-"""
+    b = base64.urlsafe_b64encode(json.dumps(payload, ensure_ascii=False).encode("utf-8")).decode("ascii")
+    sig = hmac.new(get_auth_secret(), b.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{b}.{sig}"
+
+
+def verify_token(token):
+    if not token or "." not in token:
+        return None
+    try:
+        b, sig = token.split(".", 1)
+        expected = hmac.new(get_auth_secret(), b.encode("ascii"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, expected):
+            return None
+        payload = json.loads(base64.urlsafe_b64decode(b.encode("ascii")).decode("utf-8"))
+        if payload.get("exp", 0) < int(time.time()):
+            return None
+        return payload
+    except Exception:
+        return None
+
+
+def require_user(request: Request):
+    auth = request.headers.get("Authorization", "")
+    if auth.startswith("Bearer "):
+        token = auth[7:].strip()
+        return verify_token(token)
+    return None
+
+
+def add_log(user_payload, action, detail=""):
+    entry = {
+        "time": datetime.now(VN_TZ).strftime("%d/%m/%Y %H:%M:%S"),
+        "username": user_payload.get("u", ""),
+        "full_name": user_payload.get("n", ""),
+        "action": action,
+        "detail": detail,
+    }
+    MEMORY_LOGS.insert(0, entry)
+    del MEMORY_LOGS[200:]
+    try:
+        logs = []
+        if os.path.exists(LOGS_PATH):
+            with open(LOGS_PATH, "r", encoding="utf-8") as f:
+                logs = json.load(f)
+        logs.insert(0, entry)
+        logs = logs[:200]
+        with open(LOGS_PATH, "w", encoding="utf-8") as f:
+            json.dump(logs, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
+def get_logs():
+    if os.path.exists(LOGS_PATH):
+        try:
+            with open(LOGS_PATH, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return MEMORY_LOGS
 
 
 def clean_str(s):
@@ -81,6 +179,11 @@ def build_excel_bytes(data):
     back_days = int(data.get("back_days", 3))
     ngay_ddh = ngay_hd - timedelta(days=back_days)
 
+    seller_in = data.get("seller") or {}
+    seller_name = clean_str(seller_in.get("ten_cong_ty")) or DEFAULT_SELLER["ten_cong_ty"]
+    seller_mst = clean_str(seller_in.get("mst")) or DEFAULT_SELLER["mst"]
+    seller_addr = clean_str(seller_in.get("dia_chi")) or DEFAULT_SELLER["dia_chi"]
+
     so_hd = clean_str(data.get("so_hoa_don", "000"))
     mst = clean_str(data.get("mst", ""))
     ten_cty = clean_str(data.get("ten_cong_ty", ""))
@@ -88,7 +191,7 @@ def build_excel_bytes(data):
     dai_dien = clean_str(data.get("nguoi_dai_dien", ""))
     chuc_vu = clean_str(data.get("chuc_vu", ""))
     vat_rate = float(data.get("thue_vat", 8))
-    dia_diem_giao = clean_str(data.get("dia_diem_giao", "")) or DEFAULT_DELIVERY_PLACE
+    dia_diem_giao = clean_str(data.get("dia_diem_giao", "")) or seller_name
 
     fill_people = bool(data.get("dien_nguoi_giao_nhan", False))
     nguoi_giao = clean_str(data.get("nguoi_giao", ""))
@@ -112,8 +215,8 @@ def build_excel_bytes(data):
     ws1["B6"].value = f"Bên mua hàng: {ten_cty}{dd_line}{dc_line}{mst_line}"
 
     ws1["B7"].value = (
-        f"Kính gửi:  Công ty CÔNG TY TNHH IN VẠN HẢI\n"
-        f"Địa chỉ: Số 19A Ngách 87/5 Phú Đô, Phường Từ Liêm, Thành phố Hà Nội, Việt Nam\n"
+        f"Kính gửi:  Công ty {seller_name}\n"
+        f"Địa chỉ: {seller_addr}\n"
         f"{ten_cty} có nhu cầu đặt hàng in ấn tại Quý công ty theo yêu cầu. Nội dung đặt hàng như sau:"
     )
 
@@ -182,7 +285,12 @@ def build_excel_bytes(data):
 
     # SHEET 2: Bien ban giao nhan
     ws2 = wb["Bien ban giao nhan"]
+    ws2["A1"].value = seller_name
+    ws2["A2"].value = f"Địa chỉ: {seller_addr}"
     ws2["A6"].value = f"Hôm nay, ngày {ngay_hd.day:02d} tháng {ngay_hd.month:02d} năm {ngay_hd.year}, chúng tôi gồm có:"
+    ws2["A7"].value = f"Bên giao hàng (Bên A): {seller_name}"
+    ws2["A8"].value = f"Địa chỉ: {seller_addr}"
+    ws2["A9"].value = f"Mã số thuế: {seller_mst}"
 
     if fill_people and (nguoi_giao or chuc_vu_giao):
         ng_txt = nguoi_giao or "........................................"
@@ -241,12 +349,38 @@ def build_excel_bytes(data):
     return buf.getvalue(), filename
 
 
-def call_gemini(file_base64, mime_type, api_key):
+def call_gemini(file_base64, mime_type, api_key, seller=None):
+    s_name = (seller or {}).get("ten_cong_ty") or DEFAULT_SELLER["ten_cong_ty"]
+    s_mst = (seller or {}).get("mst") or DEFAULT_SELLER["mst"]
+    prompt = f"""Bạn là trợ lý kế toán. Hãy đọc hình ảnh hoặc file PDF hóa đơn GTGT (VAT Invoice) Việt Nam này và trích xuất chính xác thông tin của BÊN MUA HÀNG và BẢNG HÀNG HÓA.
+Lưu ý:
+- Không nhầm lẫn thông tin Đơn vị bán hàng ({s_name}, MST {s_mst}) với Bên mua hàng.
+- Trả về đúng định dạng JSON với các trường sau:
+{{
+  "so_hoa_don": "Số hóa đơn (ví dụ: 147)",
+  "ngay_hoa_don": "DD/MM/YYYY (ví dụ: 27/03/2026)",
+  "ten_cong_ty": "Tên đơn vị mua hàng viết đúng theo hóa đơn",
+  "mst": "Mã số thuế bên mua hàng",
+  "dia_chi": "Địa chỉ bên mua hàng",
+  "thue_vat": 8,
+  "hang_hoa": [
+    {{
+      "ten": "Tên hàng hóa, dịch vụ",
+      "dvt": "Đơn vị tính",
+      "so_luong": 15000,
+      "don_gia": 500
+    }}
+  ]
+}}
+Quy tắc số liệu:
+- so_luong, don_gia, thue_vat phải là SỐ thuần (không dấu chấm phân cách hàng nghìn, không ký hiệu %). Ví dụ 15.000 -> 15000, 8% -> 8.
+- Nếu trường nào không có trên hóa đơn, trả về chuỗi rỗng "" (hoặc 0 cho số).
+"""
     body = {
         "contents": [
             {
                 "parts": [
-                    {"text": EXTRACTION_PROMPT},
+                    {"text": prompt},
                     {"inline_data": {"mime_type": mime_type, "data": file_base64}},
                 ]
             }
@@ -353,6 +487,100 @@ async def get_customers():
     return FileResponse(os.path.join(PUBLIC_DIR, "customers.json"))
 
 
+@app.get("/sellers.json")
+async def get_sellers():
+    return FileResponse(os.path.join(PUBLIC_DIR, "sellers.json"))
+
+
+@app.post("/api/login")
+async def login(request: Request):
+    body = await request.json()
+    username = clean_str(body.get("username", ""))
+    password = str(body.get("password", ""))
+    users = load_users()
+    matched = next((u for u in users if u.get("username") == username and u.get("password") == password), None)
+    if not matched:
+        return JSONResponse({"error": "Sai tên đăng nhập hoặc mật khẩu."}, status_code=401)
+    token = sign_token(matched)
+    u_info = {"u": matched["username"], "n": matched.get("full_name", matched["username"]), "r": matched.get("role", "user")}
+    add_log(u_info, "Đăng nhập", "Đăng nhập thành công")
+    return {
+        "token": token,
+        "user": {
+            "username": matched["username"],
+            "full_name": matched.get("full_name", matched["username"]),
+            "role": matched.get("role", "user"),
+        },
+    }
+
+
+@app.get("/api/me")
+async def me(request: Request):
+    user = require_user(request)
+    if not user:
+        return JSONResponse({"error": "Chưa đăng nhập hoặc phiên đã hết hạn."}, status_code=401)
+    return {"username": user["u"], "full_name": user["n"], "role": user["r"]}
+
+
+@app.get("/api/logs")
+async def logs(request: Request):
+    user = require_user(request)
+    if not user or user.get("r") != "admin":
+        return JSONResponse({"error": "Chỉ Admin mới xem được nhật ký."}, status_code=403)
+    return {"logs": get_logs()}
+
+
+@app.get("/api/users")
+async def list_users(request: Request):
+    user = require_user(request)
+    if not user or user.get("r") != "admin":
+        return JSONResponse({"error": "Chỉ Admin mới quản lý được tài khoản."}, status_code=403)
+    users = load_users()
+    return {
+        "users": [
+            {"username": u["username"], "full_name": u.get("full_name", ""), "role": u.get("role", "user")}
+            for u in users
+        ]
+    }
+
+
+@app.post("/api/users")
+async def save_user(request: Request):
+    user = require_user(request)
+    if not user or user.get("r") != "admin":
+        return JSONResponse({"error": "Chỉ Admin mới thêm/sửa được tài khoản."}, status_code=403)
+    body = await request.json()
+    action = body.get("action", "upsert")
+    username = clean_str(body.get("username", ""))
+    if not username:
+        return JSONResponse({"error": "Thiếu tên đăng nhập."}, status_code=400)
+    users = load_users()
+    if action == "delete":
+        if username == "admin":
+            return JSONResponse({"error": "Không thể xóa tài khoản admin."}, status_code=400)
+        users = [u for u in users if u["username"] != username]
+        save_runtime_users(users)
+        add_log(user, "Xóa tài khoản", username)
+        return {"ok": True}
+
+    password = str(body.get("password", "")).strip()
+    full_name = clean_str(body.get("full_name", "")) or username
+    role = "admin" if body.get("role") == "admin" else "user"
+    existing = next((u for u in users if u["username"] == username), None)
+    if existing:
+        existing["full_name"] = full_name
+        existing["role"] = role
+        if password:
+            existing["password"] = password
+    else:
+        if not password:
+            return JSONResponse({"error": "Tài khoản mới cần có mật khẩu."}, status_code=400)
+        users.append({"username": username, "password": password, "full_name": full_name, "role": role})
+    save_runtime_users(users)
+    add_log(user, "Cập nhật tài khoản", f"{username} ({role})")
+    return {"ok": True}
+
+
 @app.get("/api/extract")
 async def extract_status():
     has_key = bool(os.environ.get("GEMINI_API_KEY", "").strip())
@@ -361,6 +589,9 @@ async def extract_status():
 
 @app.post("/api/extract")
 async def extract_invoice(request: Request):
+    user = require_user(request)
+    if not user:
+        return JSONResponse({"error": "Vui lòng đăng nhập trước khi sử dụng."}, status_code=401)
     try:
         payload = await request.json()
         api_key = os.environ.get("GEMINI_API_KEY", "").strip() or str(payload.get("api_key", "")).strip()
@@ -373,16 +604,22 @@ async def extract_invoice(request: Request):
         mime_type = payload.get("mime_type", "image/jpeg")
         if not file_b64:
             return JSONResponse({"error": "Thiếu dữ liệu ảnh/PDF hóa đơn."}, status_code=400)
-        return call_gemini(file_b64, mime_type, api_key)
+        res = call_gemini(file_b64, mime_type, api_key, seller=payload.get("seller"))
+        add_log(user, "Đọc hóa đơn AI", f"HĐ {res.get('so_hoa_don', '')} - {res.get('ten_cong_ty', '')}")
+        return res
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=500)
 
 
 @app.post("/api/export_excel")
 async def export_single(request: Request):
+    user = require_user(request)
+    if not user:
+        return JSONResponse({"error": "Vui lòng đăng nhập trước khi xuất file."}, status_code=401)
     try:
         payload = await request.json()
         content, filename = build_excel_bytes(payload)
+        add_log(user, "Xuất Excel đơn lẻ", f"HĐ {payload.get('so_hoa_don', '')} - {payload.get('ten_cong_ty', '')}")
         return Response(
             content=content,
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -394,6 +631,9 @@ async def export_single(request: Request):
 
 @app.post("/api/export_batch")
 async def export_batch(request: Request):
+    user = require_user(request)
+    if not user:
+        return JSONResponse({"error": "Vui lòng đăng nhập trước khi xuất hàng loạt."}, status_code=401)
     try:
         payload = await request.json()
         dossiers = payload.get("dossiers", [])
@@ -411,6 +651,7 @@ async def export_batch(request: Request):
                 else:
                     used_names[filename] = 1
                 zf.writestr(filename, xlsx_bytes)
+        add_log(user, "Xuất hàng loạt ZIP", f"{len(dossiers)} bộ hồ sơ")
         return Response(
             content=buf.getvalue(),
             media_type="application/zip",
@@ -422,11 +663,16 @@ async def export_batch(request: Request):
 
 @app.post("/api/parse_batch")
 async def parse_batch(request: Request):
+    user = require_user(request)
+    if not user:
+        return JSONResponse({"error": "Vui lòng đăng nhập trước khi nhập file."}, status_code=401)
     try:
         payload = await request.json()
         b64 = payload.get("file_base64", "")
         if not b64:
             raise ValueError("Thiếu file Excel.")
-        return {"orders": parse_xlsx_orders(b64)}
+        orders = parse_xlsx_orders(b64)
+        add_log(user, "Nhập Excel hàng loạt", f"{len(orders)} hóa đơn")
+        return {"orders": orders}
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=400)

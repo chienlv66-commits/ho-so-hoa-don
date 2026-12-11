@@ -547,10 +547,16 @@
         <div><label>Mật khẩu (để trống nếu giữ cũ)</label><input id="new_u_pass" placeholder="Mật khẩu..." /></div>
         <div><label>Họ tên hiển thị</label><input id="new_u_full" placeholder="VD: Nguyễn Thị B" /></div>
         <div><label>Quyền</label><select id="new_u_role"><option value="user">Nhân viên (user)</option><option value="admin">Quản trị (admin)</option></select></div>
-        <div class="full" style="text-align:right;"><button class="btn btn-primary" onclick="saveUserAccount()">+ Lưu / Thêm tài khoản</button></div>
+        <div class="full" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <label style="display:inline-flex; align-items:center; gap:6px; margin:0; cursor:pointer;">
+            <input type="checkbox" id="new_u_doc" style="width:auto;" />
+            <span>Cấp quyền dùng Tab 3: Hệ thống sửa đổi văn bản</span>
+          </label>
+          <button class="btn btn-primary" onclick="saveUserAccount()">+ Lưu / Thêm tài khoản</button>
+        </div>
       </div>
       <table>
-        <thead><tr><th>Tài khoản</th><th>Họ tên</th><th>Quyền</th><th></th></tr></thead>
+        <thead><tr><th>Tài khoản</th><th>Họ tên</th><th>Quyền</th><th>Tab sửa đổi văn bản</th><th></th></tr></thead>
         <tbody id="usersTableBody"></tbody>
       </table>
     </div>
@@ -650,8 +656,16 @@ function showLogin() {
 function showApp() {
   document.getElementById('loginScreen').classList.add('hidden');
   document.getElementById('appContainer').classList.remove('hidden');
+  const canUseDoc = currentUser.role === 'admin' || !!currentUser.allow_doc_system;
   document.getElementById('userGreeting').textContent = `Người dùng: ${currentUser.full_name} (${currentUser.username}) • ${currentUser.role === 'admin' ? 'Quản trị viên' : 'Nhân viên'}`;
   document.getElementById('btnAdminPanel').classList.toggle('hidden', currentUser.role !== 'admin');
+  document.getElementById('tabDoc').classList.toggle('hidden', !canUseDoc);
+  if (!canUseDoc) {
+    document.getElementById('paneDoc').classList.add('hidden');
+    if (document.getElementById('tabDoc').classList.contains('active')) {
+      switchTab('single');
+    }
+  }
   initApp();
 }
 
@@ -684,6 +698,9 @@ function doLogout() {
 }
 
 function switchTab(tab) {
+  if (tab === 'doc' && currentUser && !(currentUser.role === 'admin' || currentUser.allow_doc_system)) {
+    return;
+  }
   document.getElementById('tabSingle').classList.toggle('active', tab === 'single');
   document.getElementById('tabBatch').classList.toggle('active', tab === 'batch');
   document.getElementById('tabDoc').classList.toggle('active', tab === 'doc');
@@ -1616,12 +1633,38 @@ async function loadAdminUsers() {
   const res = await fetch('/api/users', { headers: authHeaders() });
   const data = await res.json();
   const tb = document.getElementById('usersTableBody');
-  tb.innerHTML = (data.users || []).map(u => `
-    <tr>
-      <td><b>${u.username}</b></td><td>${u.full_name}</td><td>${u.role}</td>
-      <td>${u.username !== 'admin' ? `<button class="btn btn-danger" onclick="deleteUserAccount('${u.username}')">Xóa</button>` : ''}</td>
-    </tr>
-  `).join('');
+  tb.innerHTML = (data.users || []).map(u => {
+    const hasDoc = u.role === 'admin' || !!u.allow_doc_system;
+    return `
+      <tr>
+        <td><b>${u.username}</b></td>
+        <td>${u.full_name}</td>
+        <td>${u.role}</td>
+        <td>
+          ${u.role === 'admin'
+            ? '<span class="badge badge-ok">Toàn quyền</span>'
+            : `<button class="btn ${hasDoc ? 'btn-accent' : 'btn-secondary'}" style="padding:4px 8px; font-size:12px;" onclick="toggleDocPerm('${u.username}', '${u.full_name.replace(/'/g, "\\'")}', ${!hasDoc})">${hasDoc ? '✓ Đã cấp quyền' : 'Chưa cấp'}</button>`}
+        </td>
+        <td>${u.username !== 'admin' ? `<button class="btn btn-danger" onclick="deleteUserAccount('${u.username}')">Xóa</button>` : ''}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
+async function toggleDocPerm(username, fullName, allowDoc) {
+  const res = await fetch('/api/users', {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({
+      action: 'upsert',
+      username,
+      full_name: fullName,
+      role: 'user',
+      allow_doc_system: allowDoc,
+    })
+  });
+  if (!res.ok) return alert('Lỗi cập nhật quyền');
+  loadAdminUsers();
 }
 
 async function saveUserAccount() {
@@ -1634,6 +1677,7 @@ async function saveUserAccount() {
       password: document.getElementById('new_u_pass').value,
       full_name: document.getElementById('new_u_full').value.trim(),
       role: document.getElementById('new_u_role').value,
+      allow_doc_system: document.getElementById('new_u_doc').checked,
     })
   });
   const data = await res.json();
@@ -1641,6 +1685,7 @@ async function saveUserAccount() {
   document.getElementById('new_u_name').value = '';
   document.getElementById('new_u_pass').value = '';
   document.getElementById('new_u_full').value = '';
+  document.getElementById('new_u_doc').checked = false;
   loadAdminUsers();
 }
 

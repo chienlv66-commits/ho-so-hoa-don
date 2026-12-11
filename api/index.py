@@ -81,10 +81,12 @@ def save_runtime_users(users):
 
 
 def sign_token(user):
+    allow_doc = bool(user.get("role") == "admin" or user.get("allow_doc_system", False))
     payload = {
         "u": user["username"],
         "n": user.get("full_name", user["username"]),
         "r": user.get("role", "user"),
+        "d": allow_doc,
         "exp": int(time.time()) + 86400 * 7,
     }
     b = base64.urlsafe_b64encode(json.dumps(payload, ensure_ascii=False).encode("utf-8")).decode("ascii")
@@ -114,6 +116,15 @@ def require_user(request: Request):
         token = auth[7:].strip()
         return verify_token(token)
     return None
+
+
+def require_doc_user(request: Request):
+    user = require_user(request)
+    if not user:
+        return None, JSONResponse({"error": "Vui lòng đăng nhập trước."}, status_code=401)
+    if not (user.get("r") == "admin" or user.get("d")):
+        return None, JSONResponse({"error": "Bạn chưa được cấp quyền sử dụng Hệ thống sửa đổi văn bản."}, status_code=403)
+    return user, None
 
 
 def add_log(user_payload, action, detail=""):
@@ -511,6 +522,7 @@ async def login(request: Request):
             "username": matched["username"],
             "full_name": matched.get("full_name", matched["username"]),
             "role": matched.get("role", "user"),
+            "allow_doc_system": bool(matched.get("role") == "admin" or matched.get("allow_doc_system", False)),
         },
     }
 
@@ -520,7 +532,12 @@ async def me(request: Request):
     user = require_user(request)
     if not user:
         return JSONResponse({"error": "Chưa đăng nhập hoặc phiên đã hết hạn."}, status_code=401)
-    return {"username": user["u"], "full_name": user["n"], "role": user["r"]}
+    return {
+        "username": user["u"],
+        "full_name": user["n"],
+        "role": user["r"],
+        "allow_doc_system": bool(user.get("r") == "admin" or user.get("d")),
+    }
 
 
 @app.get("/api/logs")
@@ -539,7 +556,12 @@ async def list_users(request: Request):
     users = load_users()
     return {
         "users": [
-            {"username": u["username"], "full_name": u.get("full_name", ""), "role": u.get("role", "user")}
+            {
+                "username": u["username"],
+                "full_name": u.get("full_name", ""),
+                "role": u.get("role", "user"),
+                "allow_doc_system": bool(u.get("role") == "admin" or u.get("allow_doc_system", False)),
+            }
             for u in users
         ]
     }
@@ -567,18 +589,26 @@ async def save_user(request: Request):
     password = str(body.get("password", "")).strip()
     full_name = clean_str(body.get("full_name", "")) or username
     role = "admin" if body.get("role") == "admin" else "user"
+    allow_doc = True if role == "admin" else bool(body.get("allow_doc_system", False))
     existing = next((u for u in users if u["username"] == username), None)
     if existing:
         existing["full_name"] = full_name
         existing["role"] = role
+        existing["allow_doc_system"] = allow_doc
         if password:
             existing["password"] = password
     else:
         if not password:
             return JSONResponse({"error": "Tài khoản mới cần có mật khẩu."}, status_code=400)
-        users.append({"username": username, "password": password, "full_name": full_name, "role": role})
+        users.append({
+            "username": username,
+            "password": password,
+            "full_name": full_name,
+            "role": role,
+            "allow_doc_system": allow_doc,
+        })
     save_runtime_users(users)
-    add_log(user, "Cập nhật tài khoản", f"{username} ({role})")
+    add_log(user, "Cập nhật tài khoản", f"{username} ({role}, doc={allow_doc})")
     return {"ok": True}
 
 
@@ -862,9 +892,9 @@ def html_to_simple_docx_bytes(html_str):
 
 @app.post("/api/doc/analyze")
 async def analyze_doc_template(request: Request):
-    user = require_user(request)
-    if not user:
-        return JSONResponse({"error": "Vui lòng đăng nhập trước."}, status_code=401)
+    user, err = require_doc_user(request)
+    if err:
+        return err
     try:
         payload = await request.json()
         fname = payload.get("file_name", "mau")
@@ -932,9 +962,9 @@ Trả về JSON đúng định dạng:
 
 @app.post("/api/doc/parse_data")
 async def parse_doc_data(request: Request):
-    user = require_user(request)
-    if not user:
-        return JSONResponse({"error": "Vui lòng đăng nhập trước."}, status_code=401)
+    user, err = require_doc_user(request)
+    if err:
+        return err
     try:
         payload = await request.json()
         fname = payload.get("file_name", "").lower()
@@ -988,9 +1018,9 @@ Trả về JSON đúng định dạng:
 
 @app.post("/api/doc/download_sample_excel")
 async def download_sample_excel(request: Request):
-    user = require_user(request)
-    if not user:
-        return JSONResponse({"error": "Vui lòng đăng nhập trước."}, status_code=401)
+    user, err = require_doc_user(request)
+    if err:
+        return err
     payload = await request.json()
     variables = payload.get("variables", [])
     if not variables:
@@ -1011,9 +1041,9 @@ async def download_sample_excel(request: Request):
 
 @app.post("/api/doc/generate_batch")
 async def generate_doc_batch(request: Request):
-    user = require_user(request)
-    if not user:
-        return JSONResponse({"error": "Vui lòng đăng nhập trước."}, status_code=401)
+    user, err = require_doc_user(request)
+    if err:
+        return err
     try:
         payload = await request.json()
         templates = payload.get("templates", [])

@@ -3,18 +3,21 @@
     "username": "admin",
     "password": "vanhai2026",
     "full_name": "Quản trị viên (Admin)",
-    "role": "admin"
+    "role": "admin",
+    "allow_doc_system": true
   },
   {
     "username": "nhanvien1",
     "password": "123456",
     "full_name": "Nhân viên Kế toán 1",
-    "role": "user"
+    "role": "user",
+    "allow_doc_system": false
   },
   {
     "username": "nhanvien2",
     "password": "123456",
     "full_name": "Nhân viên Kinh doanh 2",
-    "role": "user"
+    "role": "user",
+    "allow_doc_system": false
   }
 ]
